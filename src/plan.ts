@@ -26,14 +26,16 @@ function normalizePattern(pattern: string): string {
 
 /**
  * Does `pattern` cover this app? It matches as a case-sensitive substring of the
- * label (the path relative to the scan root), or as a path to the app or one of
- * its parents, as typed from the current directory.
+ * path relative to the scan root, or as a path to the app or one of its parents,
+ * as typed from the current directory. The label of the scan root is its folder
+ * name, which is not part of that relative path.
  */
-export function isExcludedBy(app: NextApp, pattern: string): boolean {
+export function isExcludedBy(app: NextApp, pattern: string, scanRoot: string): boolean {
   const needle = normalizePattern(pattern);
+  const isText = !["", ".", ".."].includes(needle) && app.dir !== scanRoot;
   const asPath = realPath(pattern) ?? path.resolve(pattern);
   return (
-    (needle.length > 0 && normalize(app.label).includes(needle)) ||
+    (isText && normalize(app.label).includes(needle)) ||
     app.dir === asPath ||
     isWithin(app.dir, asPath)
   );
@@ -46,8 +48,9 @@ export function isExcludedBy(app: NextApp, pattern: string): boolean {
 export function filterExcluded(
   apps: readonly NextApp[],
   patterns: readonly string[],
+  scanRoot: string,
 ): NextApp[] {
-  return apps.filter((app) => !patterns.some((pattern) => isExcludedBy(app, pattern)));
+  return apps.filter((app) => !patterns.some((p) => isExcludedBy(app, p, scanRoot)));
 }
 
 /**

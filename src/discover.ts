@@ -184,7 +184,7 @@ export function turboRootAbove(start: string): string | undefined {
   return undefined;
 }
 
-export function packageManagersIn(dir: string): PackageManager[] {
+function packageManagersIn(dir: string): PackageManager[] {
   const found = new Set<PackageManager>();
   for (const [file, pm] of LOCKFILES) {
     if (existsSync(path.join(dir, file))) found.add(pm);
@@ -225,4 +225,29 @@ export function detectInstallRoot(scanRoot: string): InstallRootResult {
     }
   }
   return { ok: false, reason: "none" };
+}
+
+/**
+ * Does an install in `root` restore the node_modules folder in `dir`? A folder
+ * without a package.json belongs to the project above it.
+ */
+export function installRestores(root: InstallRoot, dir: string): boolean {
+  let project = dir;
+  while (project !== root.dir && !existsSync(path.join(project, "package.json"))) {
+    project = path.dirname(project);
+  }
+  if (project === root.dir) return true;
+  if (!isWorkspaceRoot(root.dir)) return false;
+
+  const member = path.relative(root.dir, project).split(path.sep).join("/");
+  return LOCKFILES.map(([file]) => path.join(root.dir, file))
+    .filter((file) => existsSync(file))
+    .some((file) => {
+      const lock = readFileSync(file, "utf8");
+      // Yarn 1 and bun.lockb don't list the members in a readable way.
+      if (file.endsWith("bun.lockb") || lock.includes("# yarn lockfile v1")) return true;
+      return [`"${member}"`, `'${member}'`, ` ${member}:`, `:${member}"`].some((key) =>
+        lock.includes(key),
+      );
+    });
 }
