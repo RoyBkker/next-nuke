@@ -1,14 +1,15 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "next-nuke",
-  "description": "CLI that deletes .next build and cache folders in a Next.js app or monorepo, clears .turbo caches, and can reinstall dependencies. Runs without prompts for scripts and coding agents.",
-  "excludeFiles": ["CONTRIBUTING.md", "CHANGELOG.md"],
+  "description": "Command-line tool that clears the Next.js cache. It finds and deletes .next build and cache folders in Next.js apps and monorepos, clears Turborepo .turbo caches that restore stale builds, and can delete node_modules and reinstall dependencies.",
+  "folders": ["docs", "skills"],
+  "excludeFolders": ["src", "test"],
   "rules": [
-    "Preview with `npx --yes next-nuke@latest --dry-run` before you delete anything.",
-    "Without a terminal, pass `--yes` to delete. A run with neither `--yes` nor `--dry-run` exits 1 and deletes nothing.",
-    "In a Turborepo, add `--turbo`. Otherwise Turbo can restore the old .next from its cache.",
-    "Use `--cache` to free disk space and keep the compiled build.",
-    "Use `--full` only when dependencies are broken. It deletes node_modules and reinstalls.",
-    "Stop a running `next dev` server before you clean its app."
+    "next-nuke is a command-line tool. It has no JavaScript API to import.",
+    "Use --dry-run to preview what next-nuke will delete.",
+    "Without a terminal, next-nuke needs --yes to delete or --dry-run to preview.",
+    "In a Turborepo, add --turbo so that Turborepo does not restore the old .next folder from its cache.",
+    "Use --cache to free disk space and keep the compiled build.",
+    "Use --full only when dependencies are broken, because it deletes node_modules and reinstalls."
   ]
 }
