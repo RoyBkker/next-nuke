@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-23
+
+### Fixed
+
+- In a Bun workspace, `--full` no longer mistakes a separate project in a folder named `packages` or `bin` for a workspace member.
+
 ## [0.3.1] - 2026-12-23
 
 ### Added
@@ -108,7 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Monorepo-aware discovery — downward from the current directory, skipping `node_modules`, requiring a real Next.js project, never following symlinks — with an interactive checklist when multiple apps are found.
 - Safety guardrails: refuses to run at `$HOME` or the filesystem root, and only ever deletes `.next`, `node_modules`, `.turbo`, or `.next/cache`.
 
-[Unreleased]: https://github.com/RoyBkker/next-nuke/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/RoyBkker/next-nuke/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/RoyBkker/next-nuke/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/RoyBkker/next-nuke/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/RoyBkker/next-nuke/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/RoyBkker/next-nuke/compare/v0.2.2...v0.2.3
