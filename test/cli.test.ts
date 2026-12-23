@@ -1,6 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  existsSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { build } from "tsup";
@@ -185,4 +192,17 @@ describe("when no .next folder exists", () => {
     expect(run("--turbo").status).toBe(1);
     expect(existsSync(cache)).toBe(true);
   });
+});
+
+it("--cache does not follow a symlinked .next out of the project", () => {
+  addUnbuiltApp("web");
+  const outside = mkdtempSync(path.join(tmpdir(), "next-nuke-outside-"));
+  mkdirSync(path.join(outside, "cache"));
+  symlinkSync(outside, path.join(root, "apps", "web", ".next"), "dir");
+
+  const result = run("--cache", "--yes");
+
+  expect(result.status).toBe(0);
+  expect(existsSync(path.join(outside, "cache"))).toBe(true);
+  rmSync(outside, { recursive: true, force: true });
 });

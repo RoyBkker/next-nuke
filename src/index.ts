@@ -90,10 +90,13 @@ async function main(): Promise<void> {
   const projects = filterExcluded(allProjects, options.exclude);
   const excludedCount = allProjects.length - projects.length;
 
+  // nextDirs holds real folders only, so a symlinked .next is never followed.
   // --cache only makes sense for apps that actually have a cache folder
   // (.next/cache and/or, on Next.js 16+, .next/dev/cache).
-  const apps = projects.filter((a) =>
-    options.cache ? a.cacheDirs.length > 0 : scanResult.nextDirs.includes(a.nextDir),
+  const apps = projects.filter(
+    (a) =>
+      scanResult.nextDirs.includes(a.nextDir) &&
+      (!options.cache || a.cacheDirs.length > 0),
   );
 
   // Size each app's target for display in the picker.
