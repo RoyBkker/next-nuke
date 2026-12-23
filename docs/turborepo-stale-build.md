@@ -16,6 +16,10 @@ npx next-nuke --turbo
 
 If you already deleted `.next`, run the same command from the workspace root. It deletes the `.turbo` folders that are left.
 
+Run it from the workspace root in any case. Inside a single app, `next-nuke` does not reach the cache at the root, and it tells you so.
+
+`turbo link` stores your Remote Cache settings in `.turbo/config.json`. When that file exists, `next-nuke` deletes only `.turbo/cache`, so the repo stays linked.
+
 To skip the cache for one build without deleting anything, use Turborepo's own flag:
 
 ```bash

@@ -30,10 +30,12 @@ npx next-nuke apps/web
 
 ## Skip an app
 
-`--exclude` skips each app whose path contains the text. You can repeat it:
+`--exclude` skips each app whose path contains the text. A path from the current directory works too, such as `./apps/legacy/`. You can repeat the option:
 
 ```bash
 npx next-nuke --yes --exclude apps/legacy --exclude apps/docs
 ```
 
-`--exclude` applies to `.next` folders only. `--full` still deletes every `node_modules` folder in scope, and `--turbo` still deletes every `.turbo` folder, because the apps in a workspace share them. If you exclude every app, `next-nuke` deletes nothing.
+`--exclude` applies to `.next` folders only. `--full` still deletes every `node_modules` folder in scope, and `--turbo` still deletes every `.turbo` folder, because the apps in a workspace share them. If you exclude every app, `next-nuke` deletes nothing. If a pattern matches no app, it prints a warning.
+
+Put a pattern with `*` in quotes. Without them, your shell replaces it with several paths, and `next-nuke` accepts only one.

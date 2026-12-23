@@ -5,7 +5,7 @@ description: Clears Next.js build state with the next-nuke CLI instead of rm -rf
 
 # Clean a Next.js project with next-nuke
 
-`next-nuke` deletes only `.next`, `.next/cache`, `.next/dev/cache`, `.turbo`, and `node_modules` folders inside the directory you give it. It skips symlinks and refuses to run at the home directory or the filesystem root.
+`next-nuke` deletes only `.next`, `.next/cache`, `.next/dev/cache`, `.turbo`, `.turbo/cache`, and `node_modules` folders inside the directory you give it. It skips symlinks and refuses to run at the home directory or the filesystem root.
 
 1. Stop any running `next dev` server for the apps you will clean. Ask first if you did not start it.
 2. Pick the flags for the problem:
@@ -34,6 +34,6 @@ Run each `next-nuke` command on its own. Do not chain it with `;`, `&&`, or a pi
 
 The first `--yes` belongs to `npx` and accepts the download. The last `--yes` belongs to `next-nuke` and confirms the deletion.
 
-Use `--full` only when dependencies are the problem. It needs exactly one lockfile type and network access.
+Use `--full` only when dependencies are the problem. It needs exactly one lockfile type, that package manager, and network access.
 
-Exit code 0 means that the run finished, or that there was nothing to clean. Exit code 1 means that it refused to run, or that a deletion, install, or build failed. On failure, read the message and fix the cause it names.
+Exit code 0 means that the run finished, or that there was nothing to clean. Exit code 1 means that it refused to run, or that a deletion, install, or build failed or could not start. On failure, read the message and fix the cause it names.

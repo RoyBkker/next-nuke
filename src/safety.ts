@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -19,8 +19,40 @@ export function isWithin(child: string, parent: string): boolean {
   const rel = path.relative(parent, child);
   return (
     rel.length > 0 &&
-    !rel.startsWith("..") &&
+    rel !== ".." &&
+    !rel.startsWith(`..${path.sep}`) &&
     !path.isAbsolute(rel)
+  );
+}
+
+/** Follow symlinks and fix letter case. Undefined when the path does not exist. */
+export function realPath(p: string): string | undefined {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return undefined;
+  }
+}
+
+function isSameFolder(a: string, b: string): boolean {
+  try {
+    const [x, y] = [a, b].map((p) => statSync(p, { bigint: true }));
+    return x!.dev === y!.dev && x!.ino === y!.ino;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Is `dir` home, above home, or the filesystem root? Compares folders instead of
+ * path text, because macOS also shows home under /System/Volumes/Data.
+ */
+export function isHomeOrAbove(dir: string): boolean {
+  const home = realPath(homedir()) ?? homedir();
+  const names = path.relative(path.parse(home).root, home).split(path.sep);
+  return (
+    dir === path.parse(dir).root ||
+    [...names, ""].some((_, i) => isSameFolder(path.join(dir, ...names.slice(i)), home))
   );
 }
 
@@ -31,38 +63,23 @@ export function isWithin(child: string, parent: string): boolean {
  * ancestor of home (e.g. `/Users`). Running there would let a single confirm
  * wipe build artifacts across every project on the machine — far outside the
  * "reset the project I'm standing in" contract.
+ *
+ * Returns the real path, so a symlink to home is refused like home itself.
  */
-export function assertScanRootAllowed(scanRoot: string): void {
-  const resolved = path.resolve(scanRoot);
-
-  let stat;
-  try {
-    stat = statSync(resolved);
-  } catch {
-    throw new SafetyError(`Path does not exist: ${resolved}`);
+export function resolveScanRoot(input: string): string {
+  const resolved = realPath(path.resolve(input));
+  if (resolved === undefined) {
+    throw new SafetyError(`Path does not exist: ${path.resolve(input)}`);
   }
-  if (!stat.isDirectory()) {
+  if (!statSync(resolved).isDirectory()) {
     throw new SafetyError(`Not a directory: ${resolved}`);
   }
-
-  const home = homedir();
-  const fsRoot = path.parse(resolved).root;
-
-  if (resolved === fsRoot) {
+  if (isHomeOrAbove(resolved)) {
     throw new SafetyError(
-      "Refusing to run at the filesystem root. Run inside a project.",
+      `Refusing to run at ${resolved}. It is the filesystem root, your home directory, or a folder that contains it. Run inside a project.`,
     );
   }
-  if (resolved === home) {
-    throw new SafetyError(
-      "Refusing to run at your home directory. Run inside a project.",
-    );
-  }
-  if (isWithin(home, resolved)) {
-    throw new SafetyError(
-      `Refusing to run at ${resolved} — it contains your home directory. Run inside a project.`,
-    );
-  }
+  return resolved;
 }
 
 /**
@@ -70,7 +87,7 @@ export function assertScanRootAllowed(scanRoot: string): void {
  *
  * A path may be deleted only if it is absolute, strictly inside the scan root,
  * and is either an allowed build/deps folder (`.next`, `node_modules`,
- * `.turbo`) or a `.next/cache` folder. Any other path — a source file, a
+ * `.turbo`) or a cache in one (`.next/cache`, `.turbo/cache`). Any other path — a source file, a
  * document, an unexpected name — is rejected before `rm` is ever called.
  *
  * Throws SafetyError on violation; this is the last line of defense and is
@@ -91,6 +108,20 @@ export function assertSafeToDelete(targetPath: string, scanRoot: string): void {
     );
   }
 
+  // A symlink on the way to the target would move the deletion somewhere else.
+  const realParent = realPath(path.dirname(resolved));
+  const realRoot = realPath(scanRoot);
+  if (
+    realParent !== undefined &&
+    realRoot !== undefined &&
+    realParent !== realRoot &&
+    !isWithin(realParent, realRoot)
+  ) {
+    throw new SafetyError(
+      `Refusing target that leads outside the scan root through a symlink: ${resolved}`,
+    );
+  }
+
   const base = path.basename(resolved);
   const parentBase = path.basename(path.dirname(resolved));
   const grandParentBase = path.basename(path.dirname(path.dirname(resolved)));
@@ -102,9 +133,11 @@ export function assertSafeToDelete(targetPath: string, scanRoot: string): void {
     (parentBase === ".next" ||
       (parentBase === "dev" && grandParentBase === ".next"));
 
-  if (!isAllowedFolder && !isNextCache) {
+  const isTurboCache = base === "cache" && parentBase === ".turbo";
+
+  if (!isAllowedFolder && !isNextCache && !isTurboCache) {
     throw new SafetyError(
-      `Refusing to delete unexpected path (not .next / node_modules / .turbo / .next[/dev]/cache): ${resolved}`,
+      `Refusing to delete unexpected path (not .next / node_modules / .turbo / .next[/dev]/cache / .turbo/cache): ${resolved}`,
     );
   }
 }

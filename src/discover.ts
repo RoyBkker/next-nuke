@@ -1,5 +1,6 @@
-import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
+import { readdirSync, lstatSync, statSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
+import { isHomeOrAbove } from "./safety.js";
 import type {
   InstallRoot,
   NextApp,
@@ -18,13 +19,15 @@ export function scan(scanRoot: string): ScanResult {
   const nextDirs: string[] = [];
   const nodeModulesDirs: string[] = [];
   const turboDirs: string[] = [];
+  const unreadableDirs: string[] = [];
 
   const walk = (dir: string): void => {
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch {
-      return; // unreadable dir (permissions, race) — skip silently
+      unreadableDirs.push(dir);
+      return;
     }
     if (isNextProject(dir)) projectDirs.push(dir);
     for (const entry of entries) {
@@ -39,7 +42,9 @@ export function scan(scanRoot: string): ScanResult {
           nextDirs.push(full);
           continue;
         case ".turbo":
-          turboDirs.push(full);
+          // `turbo link` keeps the Remote Cache settings here, so spare that file.
+          if (!existsSync(path.join(full, "config.json"))) turboDirs.push(full);
+          else if (isRealDir(path.join(full, "cache"))) turboDirs.push(path.join(full, "cache"));
           continue;
         case ".git":
           continue; // never descend into VCS internals
@@ -50,13 +55,31 @@ export function scan(scanRoot: string): ScanResult {
   };
 
   walk(path.resolve(scanRoot));
-  return { projectDirs, nextDirs, nodeModulesDirs, turboDirs };
+  return { projectDirs, nextDirs, nodeModulesDirs, turboDirs, unreadableDirs };
+}
+
+interface PackageJson {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  scripts?: Record<string, string>;
+  workspaces?: string[] | { packages?: string[] };
+}
+
+/** Read `dir`'s package.json. Null when it is missing or malformed. */
+export function readPackageJson(dir: string): PackageJson | null {
+  try {
+    const text = readFileSync(path.join(dir, "package.json"), "utf8");
+    return JSON.parse(text.replace(/^\uFEFF/, "")) as PackageJson | null;
+  } catch {
+    return null;
+  }
 }
 
 const NEXT_CONFIGS = [
   "next.config.js",
   "next.config.mjs",
   "next.config.ts",
+  "next.config.mts",
   "next.config.cjs",
 ];
 
@@ -69,21 +92,8 @@ export function isNextProject(dir: string): boolean {
   for (const config of NEXT_CONFIGS) {
     if (existsSync(path.join(dir, config))) return true;
   }
-  const pkgPath = path.join(dir, "package.json");
-  if (existsSync(pkgPath)) {
-    try {
-      const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
-        dependencies?: Record<string, string>;
-        devDependencies?: Record<string, string>;
-      };
-      if (pkg.dependencies?.["next"] || pkg.devDependencies?.["next"]) {
-        return true;
-      }
-    } catch {
-      /* malformed package.json — treat as not-a-project */
-    }
-  }
-  return false;
+  const pkg = readPackageJson(dir);
+  return Boolean(pkg?.dependencies?.["next"] || pkg?.devDependencies?.["next"]);
 }
 
 /** Is `dir` the root of an npm, Yarn, Bun, or pnpm workspace? */
@@ -91,20 +101,13 @@ export function isWorkspaceRoot(dir: string): boolean {
   try {
     // Without `packages`, this file only holds pnpm settings for one project.
     const config = readFileSync(path.join(dir, "pnpm-workspace.yaml"), "utf8");
-    if (/^packages:/m.test(config)) return true;
+    if (/^(["']?)packages\1\s*:/m.test(config)) return true;
   } catch {
     // no pnpm-workspace.yaml
   }
-  try {
-    const pkg = JSON.parse(
-      readFileSync(path.join(dir, "package.json"), "utf8"),
-    ) as { workspaces?: string[] | { packages?: string[] } } | null;
-    const workspaces = pkg?.workspaces;
-    const globs = Array.isArray(workspaces) ? workspaces : workspaces?.packages;
-    return Array.isArray(globs) && globs.length > 0;
-  } catch {
-    return false;
-  }
+  const workspaces = readPackageJson(dir)?.workspaces;
+  const globs = Array.isArray(workspaces) ? workspaces : workspaces?.packages;
+  return Array.isArray(globs) && globs.length > 0;
 }
 
 /** Recursively sum the size of real files under `dir` (symlinks not followed). */
@@ -132,9 +135,10 @@ export function dirSize(dir: string): number {
   return total;
 }
 
-function isDir(p: string): boolean {
+/** Is `p` a folder, and not a symlink to one? */
+function isRealDir(p: string): boolean {
   try {
-    return statSync(p).isDirectory();
+    return lstatSync(p).isDirectory();
   } catch {
     return false;
   }
@@ -151,7 +155,7 @@ const CACHE_SUBPATHS = ["cache", "dev/cache"];
 export function toNextApp(nextDir: string, scanRoot: string): NextApp {
   const dir = path.dirname(nextDir);
   const cacheDirs = CACHE_SUBPATHS.map((sub) => path.join(nextDir, sub)).filter(
-    isDir,
+    (cacheDir) => isRealDir(path.dirname(cacheDir)) && isRealDir(cacheDir),
   );
   const rel = path.relative(path.resolve(scanRoot), dir);
   return {
@@ -172,6 +176,14 @@ const LOCKFILES: ReadonlyArray<readonly [string, PackageManager]> = [
   ["bun.lock", "bun"],
 ];
 
+/** The nearest folder above `start` that holds a `.turbo` folder. */
+export function turboRootAbove(start: string): string | undefined {
+  for (let dir = path.dirname(start); !isHomeOrAbove(dir); dir = path.dirname(dir)) {
+    if (isRealDir(path.join(dir, ".turbo"))) return dir;
+  }
+  return undefined;
+}
+
 function packageManagersIn(dir: string): PackageManager[] {
   const found = new Set<PackageManager>();
   for (const [file, pm] of LOCKFILES) {
@@ -191,13 +203,16 @@ export type InstallRootResult =
  * lockfile is found. Read-only: this only decides *where* a reinstall would
  * run, never what gets deleted. The nearest lockfile-bearing directory wins; if
  * that directory has conflicting lockfiles, the result is `ambiguous` and the
- * caller must refuse to reinstall rather than guess.
+ * caller must refuse to reinstall rather than guess. The walk stops below the
+ * home directory. Above a project it only accepts a workspace root, because an
+ * install anywhere else does not restore the project's node_modules.
  */
 export function detectInstallRoot(scanRoot: string): InstallRootResult {
   const start = path.resolve(scanRoot);
-  const fsRoot = path.parse(start).root;
-  let dir = start;
-  for (;;) {
+  let aboveProject = false;
+  for (let dir = start; !isHomeOrAbove(dir); dir = path.dirname(dir)) {
+    if (aboveProject && !isWorkspaceRoot(dir)) continue;
+    aboveProject ||= existsSync(path.join(dir, "package.json"));
     const pms = packageManagersIn(dir);
     if (pms.length === 1) {
       return {
@@ -208,10 +223,71 @@ export function detectInstallRoot(scanRoot: string): InstallRootResult {
     if (pms.length > 1) {
       return { ok: false, reason: "ambiguous", dir, found: pms };
     }
-    if (dir === fsRoot) break;
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
   }
   return { ok: false, reason: "none" };
+}
+
+/**
+ * Does an install in `root` restore the node_modules folder in `dir`? A folder
+ * without a package.json belongs to the project above it.
+ */
+export function installRestores(root: InstallRoot, dir: string): boolean {
+  let project = dir;
+  while (project !== root.dir && !existsSync(path.join(project, "package.json"))) {
+    project = path.dirname(project);
+  }
+  if (project === root.dir) return true;
+  if (!isWorkspaceRoot(root.dir)) return false;
+
+  const member = path.relative(root.dir, project).split(path.sep).join("/");
+  return LOCKFILES.some(([file]) => {
+    const lock = readText(path.join(root.dir, file));
+    return lock !== null && listsMember(root.dir, file, lock, member);
+  });
+}
+
+function readText(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Looks only at the entries that name a workspace member, because a folder can
+ * share its name with a package. True when the lockfile has no readable list.
+ */
+function listsMember(rootDir: string, file: string, lock: string, member: string): boolean {
+  switch (file) {
+    case "pnpm-lock.yaml":
+      return (
+        [`\n  ${member}:`, `\n  '${member}':`].some(
+          (key) => lock.includes(`${key}\n`) || lock.includes(`${key} {}`),
+        ) || hasUnsharedPnpmLockfiles(rootDir)
+      );
+    case "yarn.lock": // Yarn 1 lists no members
+      return lock.includes("# yarn lockfile v1") || lock.includes(`@workspace:${member}"`);
+    case "bun.lock": // members are objects, packages are arrays
+      return lock.includes(`"${member}": {`);
+    case "bun.lockb": // binary
+      return true;
+    default:
+      try {
+        const { packages } = JSON.parse(lock) as { packages?: object };
+        return !packages || Object.hasOwn(packages, member);
+      } catch {
+        return true;
+      }
+  }
+}
+
+/** With this setting every member has its own lockfile, and one install covers them all. */
+function hasUnsharedPnpmLockfiles(rootDir: string): boolean {
+  return (
+    /^shared-workspace-lockfile\s*=\s*false/m.test(readText(path.join(rootDir, ".npmrc")) ?? "") ||
+    /^sharedWorkspaceLockfile:\s*false/m.test(
+      readText(path.join(rootDir, "pnpm-workspace.yaml")) ?? "",
+    )
+  );
 }

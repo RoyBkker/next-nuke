@@ -12,6 +12,7 @@ function makeApp(dir: string, hasCache = true): NextApp {
 }
 
 const scan: ScanResult = {
+  unreadableDirs: [],
   projectDirs: ["/r/apps/web", "/r/apps/docs"],
   nextDirs: ["/r/apps/web/.next", "/r/apps/docs/.next"],
   nodeModulesDirs: ["/r/node_modules", "/r/apps/web/node_modules"],
@@ -105,36 +106,36 @@ describe("filterExcluded", () => {
   const apps = [mk("apps/web"), mk("apps/docs"), mk("packages/ui")];
 
   it("returns all apps when there are no patterns", () => {
-    expect(filterExcluded(apps, [])).toHaveLength(3);
+    expect(filterExcluded(apps, [], "/r")).toHaveLength(3);
   });
 
   it("drops apps whose label contains a pattern", () => {
-    const out = filterExcluded(apps, ["apps/docs"]);
+    const out = filterExcluded(apps, ["apps/docs"], "/r");
     expect(out.map((a) => a.label)).toEqual(["apps/web", "packages/ui"]);
   });
 
   it("supports a partial substring match", () => {
-    const out = filterExcluded(apps, ["docs"]);
+    const out = filterExcluded(apps, ["docs"], "/r");
     expect(out.map((a) => a.label)).toEqual(["apps/web", "packages/ui"]);
   });
 
   it("excludes everything matching a broad pattern", () => {
-    expect(filterExcluded(apps, ["apps/"])).toEqual([mk("packages/ui")]);
+    expect(filterExcluded(apps, ["apps/"], "/r")).toEqual([mk("packages/ui")]);
   });
 
   it("applies multiple patterns", () => {
-    const out = filterExcluded(apps, ["web", "ui"]);
+    const out = filterExcluded(apps, ["web", "ui"], "/r");
     expect(out.map((a) => a.label)).toEqual(["apps/docs"]);
   });
 
   it("ignores empty-string patterns", () => {
-    expect(filterExcluded(apps, [""])).toHaveLength(3);
+    expect(filterExcluded(apps, [""], "/r")).toHaveLength(3);
   });
 
   it("normalizes separators so apps/web matches a backslash label", () => {
     const win: NextApp[] = [
       { dir: "C:/r/apps/web", nextDir: "x", cacheDirs: [], label: "apps\\web" },
     ];
-    expect(filterExcluded(win, ["apps/web"])).toHaveLength(0);
+    expect(filterExcluded(win, ["apps/web"], "/r")).toHaveLength(0);
   });
 });

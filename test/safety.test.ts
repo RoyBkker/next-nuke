@@ -4,7 +4,7 @@ import { tmpdir, homedir } from "node:os";
 import path from "node:path";
 import {
   isWithin,
-  assertScanRootAllowed,
+  resolveScanRoot,
   assertSafeToDelete,
   SafetyError,
 } from "../src/safety.js";
@@ -32,29 +32,29 @@ describe("isWithin", () => {
   });
 });
 
-describe("assertScanRootAllowed (INVARIANT #1)", () => {
+describe("resolveScanRoot (INVARIANT #1)", () => {
   it("allows a normal project directory", () => {
-    expect(() => assertScanRootAllowed(root)).not.toThrow();
+    expect(() => resolveScanRoot(root)).not.toThrow();
   });
 
   it("refuses the filesystem root", () => {
-    expect(() => assertScanRootAllowed(path.parse(root).root)).toThrow(
+    expect(() => resolveScanRoot(path.parse(root).root)).toThrow(
       SafetyError,
     );
   });
 
   it("refuses the home directory", () => {
-    expect(() => assertScanRootAllowed(homedir())).toThrow(SafetyError);
+    expect(() => resolveScanRoot(homedir())).toThrow(SafetyError);
   });
 
   it("refuses an ancestor of home", () => {
-    expect(() => assertScanRootAllowed(path.dirname(homedir()))).toThrow(
+    expect(() => resolveScanRoot(path.dirname(homedir()))).toThrow(
       SafetyError,
     );
   });
 
   it("refuses a path that does not exist", () => {
-    expect(() => assertScanRootAllowed(path.join(root, "nope"))).toThrow(
+    expect(() => resolveScanRoot(path.join(root, "nope"))).toThrow(
       SafetyError,
     );
   });

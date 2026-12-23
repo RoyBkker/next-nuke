@@ -6,6 +6,7 @@ import {
   scan,
   isNextProject,
   detectInstallRoot,
+  installRestores,
   dirSize,
   toNextApp,
 } from "../src/discover.js";
@@ -155,5 +156,77 @@ describe("detectInstallRoot", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("installRestores", () => {
+  // Each lockfile has the members apps/web and apps/empty, and a package named dev.
+  const lockfiles = [
+    [
+      "package-lock.json",
+      "npm",
+      '{"packages":{"":{"devDependencies":{"dev":"1.0.0"}},"apps/web":{},"apps/empty":{},"node_modules/dev":{"dev":true}}}',
+    ],
+    [
+      "pnpm-lock.yaml",
+      "pnpm",
+      "importers:\n\n  .:\n    devDependencies:\n      dev:\n        version: 1.0.0\n\n  apps/empty: {}\n\n  apps/web:\n    dependencies:\n      dev:\n        version: 1.0.0\n\npackages:\n\n  dev@1.0.0:\n    dev: true\n",
+    ],
+    [
+      "bun.lock",
+      "bun",
+      '{\n  "workspaces": {\n    "": {\n      "devDependencies": {\n        "dev": "1.0.0",\n      },\n    },\n    "apps/empty": {\n      "name": "e",\n    },\n    "apps/web": {\n      "name": "w",\n    },\n  },\n  "packages": {\n    "dev": ["dev@1.0.0", "", {}, "sha512-x"],\n  }\n}\n',
+    ],
+    [
+      "yarn.lock",
+      "yarn",
+      '"dev@npm:1.0.0":\n  resolution: "dev@npm:1.0.0"\n\n"e@workspace:apps/empty":\n  resolution: "e@workspace:apps/empty"\n\n"w@workspace:apps/web":\n  resolution: "w@workspace:apps/web"\n',
+    ],
+  ] as const;
+
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "next-nuke-members-"));
+    writeFileSync(path.join(dir, "package.json"), '{"workspaces":["apps/*"]}');
+    for (const project of ["apps/web", "apps/empty", "dev"]) {
+      mkdirSync(path.join(dir, project), { recursive: true });
+      writeFileSync(path.join(dir, project, "package.json"), "{}");
+    }
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const restores = (pm: "npm" | "pnpm" | "yarn" | "bun", project: string): boolean =>
+    installRestores({ dir, pm, aboveScanRoot: false }, path.join(dir, project));
+
+  it.each(lockfiles)("%s: members only", (file, pm, lock) => {
+    for (const text of [lock, lock.replaceAll("\n", "\r\n")]) {
+      writeFileSync(path.join(dir, file), text);
+      expect(["", "apps/web", "apps/empty", "dev"].map((p) => restores(pm, p))).toEqual([
+        true,
+        true,
+        true,
+        false,
+      ]);
+    }
+  });
+
+  it.each([
+    ["yarn.lock", "yarn", "# yarn lockfile v1\n"],
+    ["bun.lockb", "bun", "binary"],
+    ["package-lock.json", "npm", "<<<<<<< HEAD"],
+  ] as const)("%s without a readable member list gets the benefit of the doubt", (file, pm, lock) => {
+    writeFileSync(path.join(dir, file), lock);
+
+    expect(restores(pm, "dev")).toBe(true);
+  });
+
+  it.each([
+    [".npmrc", "shared-workspace-lockfile=false\n"],
+    ["pnpm-workspace.yaml", "packages:\n  - apps/*\nsharedWorkspaceLockfile: false\n"],
+  ])("pnpm restores members with their own lockfile, set in %s", (file, config) => {
+    writeFileSync(path.join(dir, "pnpm-lock.yaml"), "importers:\n\n  .: {}\n");
+    writeFileSync(path.join(dir, file), config);
+
+    expect(restores("pnpm", "apps/web")).toBe(true);
   });
 });
