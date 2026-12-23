@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   mkdtempSync,
   mkdirSync,
@@ -36,7 +37,7 @@ beforeAll(async () => {
   // A stand-in for npm, so that --full never downloads anything.
   bin = path.join(outDir, "bin");
   mkdirSync(bin);
-  writeFileSync(path.join(bin, "npm"), '#!/bin/sh\necho "fake npm $*"\n', { mode: 0o755 });
+  writeFileSync(path.join(bin, "npm"), '#!/bin/sh\necho "fake npm $*"\n[ "$1" = install ] && exit "${FAKE_NPM_INSTALL_EXIT:-0}"\nexit 0\n', { mode: 0o755 });
 }, 30_000);
 
 afterAll(() => rmSync(outDir, { recursive: true, force: true }));
@@ -71,9 +72,18 @@ function addFolder(...segments: string[]): string {
 
 /** `input` makes stdin a pipe, as it is for an agent or CI job. */
 function run(...args: string[]) {
-  return spawnSync(process.execPath, [cli, root, ...args], {
+  return runIn(root, args);
+}
+
+function runIn(dir: string, args: string[], env: NodeJS.ProcessEnv = {}) {
+  return spawnSync(process.execPath, [cli, dir, ...args], {
     input: "",
-    env: { ...process.env, NO_COLOR: "1", PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+    env: {
+      ...process.env,
+      NO_COLOR: "1",
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      ...env,
+    },
     encoding: "utf8",
     timeout: 10_000,
   });
@@ -294,4 +304,137 @@ it("lists apps in the order their .next folders are found", () => {
 
   expect(stdout.indexOf(".examples/demo/.next")).toBeGreaterThan(-1);
   expect(stdout.indexOf(".examples/demo/.next")).toBeLessThan(stdout.lastIndexOf(" .next"));
+});
+
+describe("never touches folders outside the project", () => {
+  it("--cache does not follow a symlinked .next/dev", () => {
+    const outside = mkdtempSync(path.join(tmpdir(), "next-nuke-outside-"));
+    mkdirSync(path.join(outside, "cache"));
+    symlinkSync(outside, path.join(addApp("web"), "dev"));
+
+    run("--cache", "--yes");
+
+    expect(existsSync(path.join(outside, "cache"))).toBe(true);
+    rmSync(outside, { recursive: true });
+  });
+
+  it("refuses a symlink to the home folder", () => {
+    addApp("web");
+    const link = path.join(outDir, "home-link");
+    symlinkSync(root, link);
+
+    const result = runIn(link, ["--dry-run"], { HOME: root, USERPROFILE: root });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("home directory");
+    rmSync(link);
+  });
+
+  it("--full does not use a lockfile in the home folder", () => {
+    writeFileSync(path.join(root, "package-lock.json"), "{}");
+    addApp("web");
+    const modules = addFolder("apps/web/node_modules");
+
+    const result = runIn(path.join(root, "apps/web"), ["--full", "--yes"], {
+      HOME: root,
+      USERPROFILE: root,
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("no lockfile found");
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  it.each(["apps/web/", "./apps/web", "./apps/web/"])("--exclude %s keeps the app", (pattern) => {
+    const builds = [addApp("web"), addApp("docs")];
+
+    run("--yes", "--exclude", pattern);
+
+    expect(builds.map((b) => existsSync(b))).toEqual([true, false]);
+  });
+});
+
+describe("does the work or says why not", () => {
+  function addRootScripts(scripts: object): void {
+    writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({ workspaces: ["apps/*"], scripts }),
+    );
+    writeFileSync(path.join(root, "package-lock.json"), "{}");
+  }
+
+  it("--full keeps node_modules when the package manager can't run", () => {
+    addApp("web");
+    writeFileSync(path.join(root, "package-lock.json"), "{}");
+    const modules = addFolder("node_modules");
+
+    const result = runIn(root, ["--full", "--yes"], { PATH: root });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("npm");
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  it("--build runs when there is no .next folder", () => {
+    addRootScripts({ build: "next build" });
+    addUnbuiltApp("web");
+
+    const result = run("--build", "--yes");
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("fake npm run build");
+  });
+
+  it("skips the build when the install fails", () => {
+    addRootScripts({ build: "next build" });
+    addApp("web");
+
+    const result = runIn(root, ["--full", "--build", "--yes"], { FAKE_NPM_INSTALL_EXIT: "3" });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("exited with code 3");
+    expect(result.stdout).not.toContain("fake npm run build");
+  });
+
+  it("refuses a second path instead of ignoring it", () => {
+    const build = addApp("web");
+
+    const result = run("other-folder", "--yes");
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("other-folder");
+    expect(existsSync(build)).toBe(true);
+  });
+
+  it("cleans a folder whose name starts with two dots", () => {
+    const build = addFolder("..web/.next");
+    writeFileSync(path.join(root, "..web/next.config.js"), "");
+
+    expect(run("--yes").status).toBe(0);
+    expect(existsSync(build)).toBe(false);
+  });
+
+  it("finds an app that only has next.config.mts", () => {
+    const build = addFolder(".next");
+    writeFileSync(path.join(root, "next.config.mts"), "export default {}");
+
+    run("--yes");
+
+    expect(existsSync(build)).toBe(false);
+  });
+
+  it("finishes the work when the reader closes the pipe", async () => {
+    const builds = Array.from({ length: 30 }, (_, i) => addApp(`app-${i}`));
+    const child = spawn(process.execPath, [cli, root, "--yes"], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.stdout.destroy();
+    const [code] = await once(child, "close");
+
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+    expect(builds.some((b) => existsSync(b))).toBe(false);
+  });
 });
