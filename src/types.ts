@@ -38,6 +38,8 @@ export interface InstallRoot {
 
 /** Raw result of walking the filesystem below the scan root. */
 export interface ScanResult {
+  /** Next.js projects, including those without a `.next` folder. */
+  readonly projectDirs: string[];
   readonly nextDirs: string[];
   readonly nodeModulesDirs: string[];
   readonly turboDirs: string[];

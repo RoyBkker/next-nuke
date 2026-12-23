@@ -43,6 +43,20 @@ function addApp(name: string): string {
   return path.join(dir, ".next");
 }
 
+/** A Next.js project whose `.next` folder is already gone. */
+function addUnbuiltApp(name: string): void {
+  const dir = path.join(root, "apps", name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "package.json"), '{"dependencies":{"next":"16.0.0"}}');
+}
+
+function addFolder(...segments: string[]): string {
+  const dir = path.join(root, ...segments);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "file"), "abc");
+  return dir;
+}
+
 /** `input` makes stdin a pipe, as it is for an agent or CI job. */
 function run(...args: string[]) {
   return spawnSync(process.execPath, [cli, root, ...args], {
@@ -103,5 +117,72 @@ describe("without a terminal", () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("No .next to clean");
+  });
+});
+
+describe("when no .next folder exists", () => {
+  it("--turbo still deletes every .turbo folder", () => {
+    addUnbuiltApp("web");
+    const caches = [addFolder(".turbo"), addFolder("apps", "web", ".turbo")];
+
+    const result = run("--turbo", "--yes");
+
+    expect(result.status).toBe(0);
+    expect(caches.map((c) => existsSync(c))).toEqual([false, false]);
+  });
+
+  it("--full still deletes node_modules and reinstalls", () => {
+    addUnbuiltApp("web");
+    writeFileSync(path.join(root, "package.json"), '{"name":"root","private":true}');
+    writeFileSync(path.join(root, "package-lock.json"), '{"lockfileVersion":3,"packages":{}}');
+    const stale = path.join(addFolder("node_modules"), "file");
+
+    const result = run("--full", "--yes");
+
+    expect(result.status).toBe(0);
+    expect(existsSync(stale)).toBe(false);
+    expect(result.stdout).toContain("Dependencies reinstalled");
+  });
+
+  it.each(["--turbo", "--full"])("%s leaves a project without Next.js alone", (flag) => {
+    writeFileSync(path.join(root, "package.json"), '{"dependencies":{"vite":"7.0.0"}}');
+    writeFileSync(path.join(root, "package-lock.json"), "{}");
+    const folders = [addFolder(".turbo"), addFolder("node_modules")];
+
+    const result = run(flag, "--yes");
+
+    expect(result.status).toBe(0);
+    expect(folders.every((f) => existsSync(f))).toBe(true);
+  });
+
+  it("--turbo does nothing when --exclude covers every app", () => {
+    addUnbuiltApp("web");
+    const cache = addFolder(".turbo");
+
+    const result = run("--turbo", "--yes", "--exclude", "apps/web");
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("excluded");
+    expect(existsSync(cache)).toBe(true);
+  });
+
+  it("--turbo still counts an app that --exclude does not cover", () => {
+    const kept = addApp("a");
+    addUnbuiltApp("b");
+    const cache = addFolder(".turbo");
+
+    const result = run("--turbo", "--yes", "--exclude", "apps/a");
+
+    expect(result.status).toBe(0);
+    expect(existsSync(kept)).toBe(true);
+    expect(existsSync(cache)).toBe(false);
+  });
+
+  it("without a terminal, --turbo needs --yes", () => {
+    addUnbuiltApp("web");
+    const cache = addFolder(".turbo");
+
+    expect(run("--turbo").status).toBe(1);
+    expect(existsSync(cache)).toBe(true);
   });
 });

@@ -6,7 +6,6 @@ import { parseCliArgs, getVersion, HELP } from "./cli.js";
 import { assertScanRootAllowed, SafetyError } from "./safety.js";
 import {
   scan,
-  isNextProject,
   toNextApp,
   dirSize,
   detectInstallRoot,
@@ -83,18 +82,19 @@ async function main(): Promise<void> {
   scanSpin.start(`Scanning ${pc.dim(scanRoot)}`);
   const scanResult = scan(scanRoot);
 
-  let apps: NextApp[] = scanResult.nextDirs
-    .filter((nextDir) => isNextProject(path.dirname(nextDir)))
-    .map((nextDir) => toNextApp(nextDir, scanRoot));
+  const allProjects = scanResult.projectDirs.map((dir) =>
+    toNextApp(path.join(dir, ".next"), scanRoot),
+  );
+
+  // Apply --exclude before selection so it governs both the checklist and --yes.
+  const projects = filterExcluded(allProjects, options.exclude);
+  const excludedCount = allProjects.length - projects.length;
 
   // --cache only makes sense for apps that actually have a cache folder
   // (.next/cache and/or, on Next.js 16+, .next/dev/cache).
-  if (options.cache) apps = apps.filter((a) => a.cacheDirs.length > 0);
-
-  // Apply --exclude before selection so it governs both the checklist and --yes.
-  const beforeExclude = apps.length;
-  if (options.exclude.length > 0) apps = filterExcluded(apps, options.exclude);
-  const excludedCount = beforeExclude - apps.length;
+  const apps = projects.filter((a) =>
+    options.cache ? a.cacheDirs.length > 0 : scanResult.nextDirs.includes(a.nextDir),
+  );
 
   // Size each app's target for display in the picker.
   const appSize = new Map<string, number>();
@@ -105,23 +105,31 @@ async function main(): Promise<void> {
     appSize.set(app.dir, size);
   }
   scanSpin.stop(
-    `Found ${plural(apps.length, "Next.js app")} under ${pc.dim(scanRoot)}`,
+    `Found ${plural(projects.length, "Next.js app")} under ${pc.dim(scanRoot)}`,
   );
   if (excludedCount > 0) {
     p.log.info(pc.dim(`Excluded ${plural(excludedCount, "app")} via --exclude.`));
   }
 
-  if (apps.length === 0) {
-    if (excludedCount > 0) {
-      p.outro(
-        pc.dim(
-          `All ${plural(excludedCount, "Next.js app")} were excluded by --exclude. Nothing to do.`,
-        ),
-      );
-    } else {
-      const what = options.cache ? ".next/cache" : ".next";
-      p.outro(pc.dim(`No ${what} to clean in any Next.js project here.`));
-    }
+  if (projects.length === 0 && excludedCount > 0) {
+    p.outro(
+      pc.dim(
+        `All ${plural(excludedCount, "Next.js app")} were excluded by --exclude. Nothing to do.`,
+      ),
+    );
+    return;
+  }
+  // .turbo and node_modules belong to the workspace, so --turbo and --full can
+  // have work to do when no app has a .next folder.
+  if (
+    projects.length === 0 ||
+    selectTargetPaths(apps, scanResult, options).length === 0
+  ) {
+    const kinds = [options.cache ? ".next/cache" : ".next"];
+    if (options.full) kinds.push("node_modules");
+    if (options.turbo) kinds.push(".turbo");
+    const what = new Intl.ListFormat("en", { type: "disjunction" }).format(kinds);
+    p.outro(pc.dim(`No ${what} to clean in any Next.js project here.`));
     return;
   }
 
@@ -150,9 +158,9 @@ async function main(): Promise<void> {
     );
   }
 
-  // --- Select apps (hybrid: auto for 1 / --yes / no terminal, checklist for many) ---
+  // --- Select apps (hybrid: auto for 0 or 1 / --yes / no terminal, checklist for many) ---
   let selected: NextApp[];
-  if (apps.length === 1 || options.yes || !interactive) {
+  if (apps.length <= 1 || options.yes || !interactive) {
     selected = apps;
   } else {
     const answer = await p.multiselect({
