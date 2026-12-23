@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+
 ### Added
 
 - Guides in `docs/` for clearing the cache, Turborepo, monorepos, CI and AI agents, and reinstalling, plus a CLI reference.
@@ -16,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--turbo` and `--full` now work when no `.next` folder exists, if you run them from a Next.js project or a workspace root. They used to print "No .next to clean" and exit 0, so `.turbo` and `node_modules` stayed in place.
 - `--full` now reinstalls when `.next` and `node_modules` are both gone.
+- `--cache` no longer follows a symlinked `.next/dev`. It used to delete the `cache` folder inside the link's target, even outside your project.
+- `next-nuke` now refuses your home directory when you reach it through a symlink, with other letter case, or as `/System/Volumes/Data/...` on macOS.
+- `--exclude` now accepts `apps/web/`, `./apps/web`, absolute paths, and paths from the current directory. These spellings used to match nothing, so the app was cleaned anyway. A pattern without a match now prints a warning.
+- A second path, an empty path, and an empty `--exclude` are now errors. They used to be ignored, so `next-nuke "$DIR"` with an unset variable cleaned the current directory.
+- `--full` now checks that your package manager runs before it deletes `node_modules`.
+- `--full` and `--build` no longer use a lockfile from your home directory, or from a parent folder that is not a workspace root. They used to run the install there and leave your project without `node_modules`.
+- `--full` now warns about nested folders with their own lockfile, because the root install may not restore them.
+- `--turbo` now keeps `.turbo/config.json`, where `turbo link` stores your Remote Cache settings.
+- `next-nuke` now names a `.turbo` folder above the current directory, because Turborepo can restore an old build from it.
+- `--build` now builds when there is no `.next` folder. It exits 1 with the reason when it can't build, and it no longer builds after a failed install.
+- `--full` and `--build` now exit 1 when there is no Next.js app to work on.
+- Ctrl-C and SIGTERM now stop the run with exit code 130 or 143. Without a terminal, the deletion and the install used to continue and exit 0.
+- Closing the output early, as in `next-nuke | head`, no longer crashes the run.
+- A folder that `next-nuke` can't read is now reported. If that is the folder you pass, it exits 1.
+- A folder whose name starts with `..` no longer blocks the whole run.
+- Projects with `next.config.mts`, or with a byte order mark in `package.json`, are now recognized.
 
 ## [0.3.0] - 2026-12-23
 
@@ -90,7 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Monorepo-aware discovery — downward from the current directory, skipping `node_modules`, requiring a real Next.js project, never following symlinks — with an interactive checklist when multiple apps are found.
 - Safety guardrails: refuses to run at `$HOME` or the filesystem root, and only ever deletes `.next`, `node_modules`, `.turbo`, or `.next/cache`.
 
-[Unreleased]: https://github.com/RoyBkker/next-nuke/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/RoyBkker/next-nuke/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/RoyBkker/next-nuke/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/RoyBkker/next-nuke/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/RoyBkker/next-nuke/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/RoyBkker/next-nuke/compare/v0.2.1...v0.2.2

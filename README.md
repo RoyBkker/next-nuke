@@ -34,8 +34,8 @@ There's also the reinstall. `--full` deletes `node_modules` alongside `.next`, w
 
 `next-nuke` runs `rm -rf`, so it's built defensively:
 
-- **It only ever deletes** folders named `.next`, `node_modules`, `.turbo`, `.next/cache`, or `.next/dev/cache` — never your source files, configs, or documents. Every path is re-checked against this rule immediately before deletion.
-- **It refuses to run** at your home directory, the filesystem root, or any ancestor of home.
+- **It only ever deletes** folders named `.next`, `node_modules`, `.turbo`, `.next/cache`, `.next/dev/cache`, or `.turbo/cache` — never your source files, configs, or documents. Every path is re-checked against this rule immediately before deletion.
+- **It refuses to run** at your home directory, the filesystem root, or any ancestor of home, also when you reach one of them through a symlink.
 - **It stays in scope** — every target must be inside the directory you pointed it at.
 - **It never follows symlinks** — symlinked build folders are skipped, not chased.
 - **`--dry-run`** shows exactly what would go, and there's a confirmation prompt before anything is deleted.
@@ -70,7 +70,7 @@ Guides: [clear the Next.js cache](./docs/clear-nextjs-cache.md), [fix a stale Tu
 
 Run it at the repo root and it finds every app's `.next`; when there's more than one, you get a checklist to pick which to reset. Run it inside a single app and it resets just that one. Discovery only ever looks **at or below** where you stand — it never reaches up and touches sibling apps.
 
-Use `--exclude` to skip apps by path, which is what you want for non-interactive (`--yes`) or CI runs where there's no checklist. It's repeatable and matches a substring of each app's path:
+Use `--exclude` to skip apps by path, which is what you want for non-interactive (`--yes`) or CI runs where there's no checklist. It's repeatable and matches a substring of each app's path, or a path as you type it from the current directory:
 
 ```bash
 next-nuke --full --yes --exclude apps/legacy --exclude packages/docs
@@ -101,7 +101,7 @@ Then add the scripts to the root `package.json`:
 
 ### pnpm / package managers
 
-`--full` detects your package manager from the lockfile (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `bun.lock[b]`), deletes every `node_modules` in scope, and runs a single install at the workspace root. If it can't tell which manager to use, it refuses to reinstall rather than guess.
+`--full` detects your package manager from the lockfile (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `bun.lock[b]`), deletes every `node_modules` in scope, and runs a single install at the workspace root. If it can't tell which manager to use, or that manager doesn't run, it stops before deleting anything.
 
 ---
 
@@ -134,6 +134,8 @@ Without a terminal, `next-nuke` never prompts:
 | `next-nuke --dry-run` | Prints the plan for every app, deletes nothing, exits 0 |
 | `next-nuke --yes` | Deletes the plan, exits 0, or 1 if a step failed |
 | `next-nuke` | Deletes nothing, exits 1 if there is something to clean |
+
+`--full` and `--build` also exit 1 when the install or the build could not run, and the message says why.
 
 ---
 

@@ -42,7 +42,7 @@ npx next-nuke ./apps/web
 
 ## Clean and rebuild in one command
 
-`--build` runs the `build` script of the `package.json` next to your lockfile after the cleanup:
+`--build` runs the `build` script of the `package.json` next to your lockfile after the cleanup, or straight away when there is nothing to clean:
 
 ```bash
 npx next-nuke --build
