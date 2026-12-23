@@ -1,4 +1,8 @@
-# Fix a stale Next.js build in a Turborepo
+---
+title: "Fix a stale Next.js build in a Turborepo"
+sidebarTitle: "Stale Turborepo builds"
+description: "Why Turborepo restores an old .next build after you delete it, and how to clear both together."
+---
 
 If you delete `.next` in a Turborepo and the old build comes back, Turborepo restored it from its cache. `turbo build` stores the files listed in a task's `outputs`, and a Next.js build task usually lists `.next/**`. When no input changed, Turborepo reports a cache hit and restores the stored `.next` folder instead of running `next build`.
 

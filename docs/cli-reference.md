@@ -1,4 +1,8 @@
-# next-nuke CLI reference
+---
+title: "next-nuke CLI reference"
+sidebarTitle: "CLI reference"
+description: "Every next-nuke option, what the tool can delete, and its exit codes."
+---
 
 `next-nuke` is a command-line tool. It has no JavaScript API to import. It needs Node.js 20 or later.
 
