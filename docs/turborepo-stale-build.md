@@ -14,7 +14,9 @@ If you delete `.next` in a Turborepo and the old build comes back, Turborepo res
 npx next-nuke --turbo
 ```
 
-Run the command while the `.next` folders still exist. If `next-nuke` finds no `.next` folder, it exits without deleting `.turbo`. In that case, skip the cache for one build:
+If you already deleted `.next`, run the same command from the workspace root. It deletes the `.turbo` folders that are left.
+
+To skip the cache for one build without deleting anything, use Turborepo's own flag:
 
 ```bash
 npx turbo build --force

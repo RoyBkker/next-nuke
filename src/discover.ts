@@ -8,12 +8,13 @@ import type {
 } from "./types.js";
 
 /**
- * Walk `scanRoot` downward, collecting `.next`, `node_modules`, and `.turbo`
- * directories. Target folders are recorded but never descended into, and
+ * Walk `scanRoot` downward, collecting Next.js projects and `.next`,
+ * `node_modules`, and `.turbo` directories. Target folders are recorded but never descended into, and
  * symlinked directories are never followed (`Dirent.isDirectory()` is false for
  * symlinks). `.git` is skipped for speed and safety.
  */
 export function scan(scanRoot: string): ScanResult {
+  const projectDirs: string[] = [];
   const nextDirs: string[] = [];
   const nodeModulesDirs: string[] = [];
   const turboDirs: string[] = [];
@@ -25,6 +26,7 @@ export function scan(scanRoot: string): ScanResult {
     } catch {
       return; // unreadable dir (permissions, race) — skip silently
     }
+    if (isNextProject(dir)) projectDirs.push(dir);
     for (const entry of entries) {
       // Only real directories are candidates; this skips files AND symlinks.
       if (!entry.isDirectory()) continue;
@@ -48,7 +50,7 @@ export function scan(scanRoot: string): ScanResult {
   };
 
   walk(path.resolve(scanRoot));
-  return { nextDirs, nodeModulesDirs, turboDirs };
+  return { projectDirs, nextDirs, nodeModulesDirs, turboDirs };
 }
 
 const NEXT_CONFIGS = [
@@ -82,6 +84,27 @@ export function isNextProject(dir: string): boolean {
     }
   }
   return false;
+}
+
+/** Is `dir` the root of an npm, Yarn, Bun, or pnpm workspace? */
+export function isWorkspaceRoot(dir: string): boolean {
+  try {
+    // Without `packages`, this file only holds pnpm settings for one project.
+    const config = readFileSync(path.join(dir, "pnpm-workspace.yaml"), "utf8");
+    if (/^packages:/m.test(config)) return true;
+  } catch {
+    // no pnpm-workspace.yaml
+  }
+  try {
+    const pkg = JSON.parse(
+      readFileSync(path.join(dir, "package.json"), "utf8"),
+    ) as { workspaces?: string[] | { packages?: string[] } } | null;
+    const workspaces = pkg?.workspaces;
+    const globs = Array.isArray(workspaces) ? workspaces : workspaces?.packages;
+    return Array.isArray(globs) && globs.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** Recursively sum the size of real files under `dir` (symlinks not followed). */

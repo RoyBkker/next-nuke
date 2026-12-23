@@ -7,6 +7,7 @@ import { assertScanRootAllowed, SafetyError } from "./safety.js";
 import {
   scan,
   isNextProject,
+  isWorkspaceRoot,
   toNextApp,
   dirSize,
   detectInstallRoot,
@@ -83,18 +84,32 @@ async function main(): Promise<void> {
   scanSpin.start(`Scanning ${pc.dim(scanRoot)}`);
   const scanResult = scan(scanRoot);
 
-  let apps: NextApp[] = scanResult.nextDirs
-    .filter((nextDir) => isNextProject(path.dirname(nextDir)))
-    .map((nextDir) => toNextApp(nextDir, scanRoot));
-
+  // nextDirs holds real folders only, so a symlinked .next is never followed.
   // --cache only makes sense for apps that actually have a cache folder
   // (.next/cache and/or, on Next.js 16+, .next/dev/cache).
-  if (options.cache) apps = apps.filter((a) => a.cacheDirs.length > 0);
+  const hasTarget = (app: NextApp): boolean =>
+    scanResult.nextDirs.includes(app.nextDir) &&
+    (!options.cache || app.cacheDirs.length > 0);
+
+  // --turbo and --full clean the whole workspace, so they have work to do for an
+  // app without a .next folder. Outside a workspace, an unbuilt example must not
+  // make them delete the folders of the projects around it.
+  const countUnbuilt =
+    (options.turbo || options.full) &&
+    (isNextProject(scanRoot) || isWorkspaceRoot(scanRoot));
+  const projectNextDirs = scanResult.projectDirs.map((dir) => path.join(dir, ".next"));
+  // Apps with a .next folder come first, in the order the scan found them.
+  const candidates = [
+    ...scanResult.nextDirs.filter((dir) => projectNextDirs.includes(dir)),
+    ...projectNextDirs.filter((dir) => !scanResult.nextDirs.includes(dir)),
+  ]
+    .map((nextDir) => toNextApp(nextDir, scanRoot))
+    .filter((app) => countUnbuilt || hasTarget(app));
 
   // Apply --exclude before selection so it governs both the checklist and --yes.
-  const beforeExclude = apps.length;
-  if (options.exclude.length > 0) apps = filterExcluded(apps, options.exclude);
-  const excludedCount = beforeExclude - apps.length;
+  const projects = filterExcluded(candidates, options.exclude);
+  const excludedCount = candidates.length - projects.length;
+  const apps = projects.filter(hasTarget);
 
   // Size each app's target for display in the picker.
   const appSize = new Map<string, number>();
@@ -105,23 +120,29 @@ async function main(): Promise<void> {
     appSize.set(app.dir, size);
   }
   scanSpin.stop(
-    `Found ${plural(apps.length, "Next.js app")} under ${pc.dim(scanRoot)}`,
+    `Found ${plural(projects.length, "Next.js app")} under ${pc.dim(scanRoot)}`,
   );
   if (excludedCount > 0) {
     p.log.info(pc.dim(`Excluded ${plural(excludedCount, "app")} via --exclude.`));
   }
 
-  if (apps.length === 0) {
-    if (excludedCount > 0) {
-      p.outro(
-        pc.dim(
-          `All ${plural(excludedCount, "Next.js app")} were excluded by --exclude. Nothing to do.`,
-        ),
-      );
-    } else {
-      const what = options.cache ? ".next/cache" : ".next";
-      p.outro(pc.dim(`No ${what} to clean in any Next.js project here.`));
-    }
+  if (projects.length === 0 && excludedCount > 0) {
+    p.outro(
+      pc.dim(
+        `All ${plural(excludedCount, "Next.js app")} were excluded by --exclude. Nothing to do.`,
+      ),
+    );
+    return;
+  }
+  // --full still has to reinstall when there is nothing left to delete.
+  if (
+    projects.length === 0 ||
+    (!options.full && selectTargetPaths(apps, scanResult, options).length === 0)
+  ) {
+    const what =
+      (options.cache ? ".next/cache" : ".next") +
+      (projects.length > 0 && options.turbo ? " or .turbo" : "");
+    p.outro(pc.dim(`No ${what} to clean in any Next.js project here.`));
     return;
   }
 
@@ -150,9 +171,9 @@ async function main(): Promise<void> {
     );
   }
 
-  // --- Select apps (hybrid: auto for 1 / --yes / no terminal, checklist for many) ---
+  // --- Select apps (hybrid: auto for 0 or 1 / --yes / no terminal, checklist for many) ---
   let selected: NextApp[];
-  if (apps.length === 1 || options.yes || !interactive) {
+  if (apps.length <= 1 || options.yes || !interactive) {
     selected = apps;
   } else {
     const answer = await p.multiselect({
@@ -222,7 +243,10 @@ async function main(): Promise<void> {
   // --- Confirm ---
   if (!options.yes) {
     const ok = await p.confirm({
-      message: `Delete ${plural(targets.length, "folder")} and free ${pc.bold(formatBytes(total))}?`,
+      message:
+        targets.length > 0
+          ? `Delete ${plural(targets.length, "folder")} and free ${pc.bold(formatBytes(total))}?`
+          : "Nothing to delete. Reinstall dependencies?",
     });
     if (p.isCancel(ok) || !ok) {
       p.cancel("Cancelled. Nothing deleted.");

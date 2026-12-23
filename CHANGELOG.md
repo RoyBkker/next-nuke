@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Guides in `docs/` for clearing the cache, Turborepo, monorepos, CI and AI agents, and reinstalling, plus a CLI reference.
 - README section on adding `clean` and `reset` scripts to a project or template.
 
+### Fixed
+
+- `--turbo` and `--full` now work when no `.next` folder exists, if you run them from a Next.js project or a workspace root. They used to print "No .next to clean" and exit 0, so `.turbo` and `node_modules` stayed in place.
+- `--full` now reinstalls when `.next` and `node_modules` are both gone.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added
