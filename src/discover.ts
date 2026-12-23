@@ -268,8 +268,8 @@ function listsMember(rootDir: string, file: string, lock: string, member: string
       );
     case "yarn.lock": // Yarn 1 lists no members
       return lock.includes("# yarn lockfile v1") || lock.includes(`@workspace:${member}"`);
-    case "bun.lock":
-      return lock.includes(`\n    "${member}": {`);
+    case "bun.lock": // members are objects, packages are arrays
+      return lock.includes(`"${member}": {`);
     case "bun.lockb": // binary
       return true;
     default:
