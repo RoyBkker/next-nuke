@@ -64,6 +64,8 @@ npx next-nuke [path] [options]
 
 Flags compose: `next-nuke --full --turbo --build`.
 
+Guides: [clear the Next.js cache](./docs/clear-nextjs-cache.md), [fix a stale Turborepo build](./docs/turborepo-stale-build.md), [monorepos](./docs/monorepos.md), [CI and AI agents](./docs/ci-and-ai-agents.md), [reinstall node_modules](./docs/reinstall-node-modules.md), [CLI reference](./docs/cli-reference.md).
+
 ### Monorepos
 
 Run it at the repo root and it finds every app's `.next`; when there's more than one, you get a checklist to pick which to reset. Run it inside a single app and it resets just that one. Discovery only ever looks **at or below** where you stand — it never reaches up and touches sibling apps.
@@ -73,6 +75,8 @@ Use `--exclude` to skip apps by path, which is what you want for non-interactive
 ```bash
 next-nuke --full --yes --exclude apps/legacy --exclude packages/docs
 ```
+
+`--exclude` applies to `.next` folders only. `--full` still deletes every `node_modules` folder in scope.
 
 ### Add it to a project or template
 

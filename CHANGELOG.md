@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Guides in `docs/` for clearing the cache, Turborepo, monorepos, CI and AI agents, and reinstalling, plus a CLI reference.
 - README section on adding `clean` and `reset` scripts to a project or template.
 
 ## [0.3.0] - 2026-12-23
