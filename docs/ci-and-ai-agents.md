@@ -12,6 +12,8 @@ Without a terminal, `next-nuke` never asks a question. Pass `--yes` to delete or
 | `next-nuke --yes` | Deletes the folders in the plan | 0, or 1 if a step failed |
 | `next-nuke` | Deletes nothing | 1 if there is something to clean, otherwise 0 |
 
+With `--full` or `--build`, the exit code is also 1 when the install or the build could not run, or when there is no Next.js app to work on. The last lines of the output say why, so a CI job fails at the step that caused it.
+
 ## GitHub Actions
 
 GitHub-hosted runners start clean, so they rarely need this. On a self-hosted runner that keeps its workspace, clean before the build:
