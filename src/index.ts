@@ -142,9 +142,17 @@ async function main(): Promise<void> {
     );
   }
 
-  // --- Select apps (hybrid: auto for 1 / --yes, checklist for many) ---
+  // A prompt nobody can answer exits 0 with nothing deleted, which reads as success.
+  const interactive = Boolean(process.stdin.isTTY);
+  if (!interactive && !options.yes && !options.dryRun) {
+    fail(
+      "No terminal to confirm in, so nothing was deleted. Re-run with --dry-run to preview, or --yes to delete.",
+    );
+  }
+
+  // --- Select apps (hybrid: auto for 1 / --yes / no terminal, checklist for many) ---
   let selected: NextApp[];
-  if (apps.length === 1 || options.yes) {
+  if (apps.length === 1 || options.yes || !interactive) {
     selected = apps;
   } else {
     const answer = await p.multiselect({
