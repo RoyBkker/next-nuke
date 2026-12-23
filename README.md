@@ -74,6 +74,27 @@ Use `--exclude` to skip apps by path, which is what you want for non-interactive
 next-nuke --full --yes --exclude apps/legacy --exclude packages/docs
 ```
 
+### Add it to a project or template
+
+Install `next-nuke` as a dev dependency so that everyone on the repo cleans it the same way:
+
+```bash
+npm install --save-dev next-nuke
+```
+
+Then add the scripts to the root `package.json`:
+
+```json
+{
+  "scripts": {
+    "clean": "next-nuke --turbo --yes",
+    "reset": "next-nuke --full --turbo --yes"
+  }
+}
+```
+
+`npm run clean` removes every app's build state. `npm run reset` also deletes `node_modules` and reinstalls. Neither script asks for confirmation.
+
 ### pnpm / package managers
 
 `--full` detects your package manager from the lockfile (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `bun.lock[b]`), deletes every `node_modules` in scope, and runs a single install at the workspace root. If it can't tell which manager to use, it refuses to reinstall rather than guess.
