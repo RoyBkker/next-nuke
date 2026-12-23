@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
 
 - Agent skill at `skills/next-nuke/SKILL.md`. Install it with `npx skills add RoyBkker/next-nuke`.
 - README section on running `next-nuke` from a coding agent, with a Claude Code permission rule.
+- `context7.json`, so Context7 serves the usage docs and leaves out the maintainer notes.
 
 ### Fixed
 
@@ -77,7 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Monorepo-aware discovery — downward from the current directory, skipping `node_modules`, requiring a real Next.js project, never following symlinks — with an interactive checklist when multiple apps are found.
 - Safety guardrails: refuses to run at `$HOME` or the filesystem root, and only ever deletes `.next`, `node_modules`, `.turbo`, or `.next/cache`.
 
-[Unreleased]: https://github.com/RoyBkker/next-nuke/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/RoyBkker/next-nuke/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/RoyBkker/next-nuke/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/RoyBkker/next-nuke/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/RoyBkker/next-nuke/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/RoyBkker/next-nuke/compare/v0.2.0...v0.2.1
