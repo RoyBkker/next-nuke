@@ -80,6 +80,38 @@ next-nuke --full --yes --exclude apps/legacy --exclude packages/docs
 
 ---
 
+## AI agents
+
+Coding agents often clean a Next.js repo with `rm -rf`. That leaves you two choices: approve every command, or allow a command that can delete anything. You can allow `next-nuke` instead, because it only deletes [the folders listed under Safety](#safety).
+
+Install the skill so that your agent knows when and how to run it:
+
+```bash
+npx skills add RoyBkker/next-nuke
+```
+
+To let Claude Code run it without asking, add this to `.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "allow": ["Bash(npx --yes next-nuke@latest *)"]
+  }
+}
+```
+
+This rule also covers `--full` and `--build`, which run your package manager's install and your `build` script.
+
+Without a terminal, `next-nuke` never prompts:
+
+| Command | Result without a terminal |
+| --- | --- |
+| `next-nuke --dry-run` | Prints the plan for every app, deletes nothing, exits 0 |
+| `next-nuke --yes` | Deletes the plan, exits 0, or 1 if a step failed |
+| `next-nuke` | Deletes nothing, exits 1 if there is something to clean |
+
+---
+
 ## Why not `npkill -t .next`?
 
 [npkill](https://npkill.js.org) already finds and deletes `.next` folders, and it's good at that. `next-nuke` is narrower and does two things npkill doesn't:
