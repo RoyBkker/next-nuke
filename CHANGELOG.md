@@ -20,11 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--full` now reinstalls when `.next` and `node_modules` are both gone.
 - `--cache` no longer follows a symlinked `.next/dev`. It used to delete the `cache` folder inside the link's target, even outside your project.
 - `next-nuke` now refuses your home directory when you reach it through a symlink, with other letter case, or as `/System/Volumes/Data/...` on macOS.
-- `--exclude` now accepts `apps/web/`, `./apps/web`, absolute paths, and paths from the current directory. These spellings used to match nothing, so the app was cleaned anyway. A pattern without a match now prints a warning.
+- `--exclude` now accepts `apps/web/`, `./apps/web`, absolute paths, and paths from the current directory. These spellings used to match nothing, so the app was cleaned anyway. It no longer matches the name of the folder you run it in. A pattern without a match now prints a warning.
 - A second path, an empty path, and an empty `--exclude` are now errors. They used to be ignored, so `next-nuke "$DIR"` with an unset variable cleaned the current directory.
 - `--full` now checks that your package manager runs before it deletes `node_modules`.
 - `--full` and `--build` no longer use a lockfile from your home directory, or from a parent folder that is not a workspace root. They used to run the install there and leave your project without `node_modules`.
-- `--full` now warns about nested folders with their own lockfile, because the root install may not restore them.
+- `--full` now refuses to run inside a project that the workspace lockfile above it does not list. From the workspace root, it names the folders that the install does not restore. Yarn 1 and `bun.lockb` don't list the members, so there is no check for those two.
 - `--turbo` now keeps `.turbo/config.json`, where `turbo link` stores your Remote Cache settings.
 - `next-nuke` now names a `.turbo` folder above the current directory, because Turborepo can restore an old build from it.
 - `--build` now builds when there is no `.next` folder. It exits 1 with the reason when it can't build, and it no longer builds after a failed install.
