@@ -73,7 +73,7 @@ function addFolder(...segments: string[]): string {
 function run(...args: string[]) {
   return spawnSync(process.execPath, [cli, root, ...args], {
     input: "",
-    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+    env: { ...process.env, NO_COLOR: "1", PATH: `${bin}${path.delimiter}${process.env.PATH}` },
     encoding: "utf8",
     timeout: 10_000,
   });
