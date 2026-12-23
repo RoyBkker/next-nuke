@@ -97,8 +97,13 @@ async function main(): Promise<void> {
   const countUnbuilt =
     (options.turbo || options.full) &&
     (isNextProject(scanRoot) || isWorkspaceRoot(scanRoot));
-  const candidates = scanResult.projectDirs
-    .map((dir) => toNextApp(path.join(dir, ".next"), scanRoot))
+  const projectNextDirs = scanResult.projectDirs.map((dir) => path.join(dir, ".next"));
+  // Apps with a .next folder come first, in the order the scan found them.
+  const candidates = [
+    ...scanResult.nextDirs.filter((dir) => projectNextDirs.includes(dir)),
+    ...projectNextDirs.filter((dir) => !scanResult.nextDirs.includes(dir)),
+  ]
+    .map((nextDir) => toNextApp(nextDir, scanRoot))
     .filter((app) => countUnbuilt || hasTarget(app));
 
   // Apply --exclude before selection so it governs both the checklist and --yes.

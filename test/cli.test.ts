@@ -231,6 +231,28 @@ describe("when no .next folder exists", () => {
     expect(existsSync(cache)).toBe(false);
   });
 
+  it.each([
+    ["a pnpm-workspace.yaml that holds only settings", '{"dependencies":{"vite":"7.0.0"}}', "saveExact: true\n"],
+    ["an empty workspaces list", '{"workspaces":[],"dependencies":{"vite":"7.0.0"}}', null],
+  ])("%s does not make the folder a workspace", (_name, pkg, pnpmConfig) => {
+    writeFileSync(path.join(root, "package.json"), pkg);
+    if (pnpmConfig) writeFileSync(path.join(root, "pnpm-workspace.yaml"), pnpmConfig);
+    addUnbuiltApp("next-example");
+    const cache = addFolder(".turbo");
+
+    expect(run("--turbo", "--yes").stdout).toContain("No .next to clean");
+    expect(existsSync(cache)).toBe(true);
+  });
+
+  it("--turbo works in a workspace that uses the object form", () => {
+    writeFileSync(path.join(root, "package.json"), '{"workspaces":{"packages":["apps/*"]}}');
+    addUnbuiltApp("web");
+    const cache = addFolder(".turbo");
+
+    expect(run("--turbo", "--yes").status).toBe(0);
+    expect(existsSync(cache)).toBe(false);
+  });
+
   it("a run without --turbo or --full ignores the app", () => {
     addApp("a");
     addUnbuiltApp("b");
@@ -260,4 +282,16 @@ it("--cache does not follow a symlinked .next out of the project", () => {
   expect(result.status).toBe(0);
   expect(existsSync(path.join(outside, "cache"))).toBe(true);
   rmSync(outside, { recursive: true, force: true });
+});
+
+it("lists apps in the order their .next folders are found", () => {
+  writeFileSync(path.join(root, "package.json"), '{"dependencies":{"next":"16.0.0"}}');
+  addFolder(".next");
+  addFolder(".examples/demo/.next");
+  writeFileSync(path.join(root, ".examples/demo/package.json"), '{"dependencies":{"next":"16.0.0"}}');
+
+  const { stdout } = run("--dry-run");
+
+  expect(stdout.indexOf(".examples/demo/.next")).toBeGreaterThan(-1);
+  expect(stdout.indexOf(".examples/demo/.next")).toBeLessThan(stdout.lastIndexOf(" .next"));
 });
