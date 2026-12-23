@@ -580,8 +580,79 @@ describe("tells what it leaves behind", () => {
     writeFileSync(path.join(root, "package-lock.json"), "{}");
     addFolder("vendor/tool/node_modules");
     writeFileSync(path.join(root, "vendor/tool/yarn.lock"), "");
+    writeFileSync(path.join(root, "vendor/tool/package.json"), "{}");
 
-    expect(run("--full", "--dry-run").stdout).toContain(`${path.join("vendor", "tool")} has its own lockfile`);
+    expect(run("--full", "--dry-run").stdout).toContain(`does not restore node_modules in ${path.join("vendor", "tool")}.`);
+  });
+
+  describe("--full below an npm workspace root", () => {
+    const next = '{"dependencies":{"next":"16.0.0"}}';
+
+    beforeEach(() => {
+      writeFileSync(path.join(root, "package.json"), '{"workspaces":["apps/*"]}');
+      writeFileSync(path.join(root, "package-lock.json"), '{"packages":{"apps/web":{}}}');
+    });
+
+    it.each([
+      ["apps/web", 0],
+      ["examples/demo", 1],
+    ])("in %s exits %i", (project, status) => {
+      const modules = addFolder(project, "node_modules");
+      writeFileSync(path.join(root, project, "package.json"), next);
+
+      const result = runIn(path.join(root, project), ["--full", "--yes"]);
+
+      expect(result.status).toBe(status);
+      expect(existsSync(modules)).toBe(status === 1);
+    });
+
+    it("names only the project that is not a member", () => {
+      for (const project of ["apps/web", "examples/demo"]) {
+        addFolder(project, "node_modules");
+        writeFileSync(path.join(root, project, "package.json"), next);
+      }
+
+      expect(run("--full", "--dry-run").stdout).toContain(
+        `does not restore node_modules in ${path.join("examples", "demo")}.`,
+      );
+    });
+  });
+
+  it("--full refuses a folder of projects whose parent is not a workspace", () => {
+    writeFileSync(path.join(root, "package.json"), "{}");
+    writeFileSync(path.join(root, "package-lock.json"), "{}");
+    const modules = addFolder("examples/one/node_modules");
+    writeFileSync(path.join(root, "examples/one/package.json"), '{"dependencies":{"next":"16.0.0"}}');
+    addFolder("examples/one/.next");
+
+    const result = runIn(path.join(root, "examples"), ["--full", "--yes"]);
+
+    expect(result.status).toBe(1);
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  it("--exclude . skips only the current directory", () => {
+    const builds = [addApp("web"), addApp("example.com")];
+
+    runIn(root, ["--yes", "--exclude", "."], {}, path.join(root, "apps/web"));
+
+    expect(builds.map((b) => existsSync(b))).toEqual([true, false]);
+  });
+
+  it("--exclude does not match the name of the scan root", () => {
+    const build = addFolder("docs-site/.next");
+    writeFileSync(path.join(root, "docs-site/next.config.js"), "");
+
+    runIn(path.join(root, "docs-site"), ["--yes", "--exclude", "docs"]);
+
+    expect(existsSync(build)).toBe(false);
+  });
+
+  it("--turbo says why a .turbo folder stays", () => {
+    addUnbuiltApp("web");
+    addFolder(".turbo/cache");
+
+    expect(run("--turbo", "--yes").stdout).toContain(".turbo stays");
   });
 
   it("--exclude accepts an absolute path", () => {
