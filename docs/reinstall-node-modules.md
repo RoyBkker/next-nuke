@@ -35,6 +35,6 @@ npx next-nuke --full --turbo --build
 - One directory has lockfiles of two package managers. Remove the one you do not use.
 - You combine it with `--cache`. Use one of the two.
 
-`--full` needs at least one `.next` folder in scope. If there is none, it exits with code 0 and leaves `node_modules` in place.
+`--full` also works when `.next` and `node_modules` are already gone. Run it from a Next.js project or the workspace root, and it goes straight to the install. From any other folder, it needs at least one `.next` folder in scope. Without one, it exits with code 0 and changes nothing.
 
 Do not run `--full` while another install is running in the same project. `next-nuke` does not check for one.

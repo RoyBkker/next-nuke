@@ -6,6 +6,8 @@ import { parseCliArgs, getVersion, HELP } from "./cli.js";
 import { assertScanRootAllowed, SafetyError } from "./safety.js";
 import {
   scan,
+  isNextProject,
+  isWorkspaceRoot,
   toNextApp,
   dirSize,
   detectInstallRoot,
@@ -82,22 +84,27 @@ async function main(): Promise<void> {
   scanSpin.start(`Scanning ${pc.dim(scanRoot)}`);
   const scanResult = scan(scanRoot);
 
-  const allProjects = scanResult.projectDirs.map((dir) =>
-    toNextApp(path.join(dir, ".next"), scanRoot),
-  );
-
-  // Apply --exclude before selection so it governs both the checklist and --yes.
-  const projects = filterExcluded(allProjects, options.exclude);
-  const excludedCount = allProjects.length - projects.length;
-
   // nextDirs holds real folders only, so a symlinked .next is never followed.
   // --cache only makes sense for apps that actually have a cache folder
   // (.next/cache and/or, on Next.js 16+, .next/dev/cache).
-  const apps = projects.filter(
-    (a) =>
-      scanResult.nextDirs.includes(a.nextDir) &&
-      (!options.cache || a.cacheDirs.length > 0),
-  );
+  const hasTarget = (app: NextApp): boolean =>
+    scanResult.nextDirs.includes(app.nextDir) &&
+    (!options.cache || app.cacheDirs.length > 0);
+
+  // --turbo and --full clean the whole workspace, so they have work to do for an
+  // app without a .next folder. Outside a workspace, an unbuilt example must not
+  // make them delete the folders of the projects around it.
+  const countUnbuilt =
+    (options.turbo || options.full) &&
+    (isNextProject(scanRoot) || isWorkspaceRoot(scanRoot));
+  const candidates = scanResult.projectDirs
+    .map((dir) => toNextApp(path.join(dir, ".next"), scanRoot))
+    .filter((app) => countUnbuilt || hasTarget(app));
+
+  // Apply --exclude before selection so it governs both the checklist and --yes.
+  const projects = filterExcluded(candidates, options.exclude);
+  const excludedCount = candidates.length - projects.length;
+  const apps = projects.filter(hasTarget);
 
   // Size each app's target for display in the picker.
   const appSize = new Map<string, number>();
@@ -122,16 +129,14 @@ async function main(): Promise<void> {
     );
     return;
   }
-  // .turbo and node_modules belong to the workspace, so --turbo and --full can
-  // have work to do when no app has a .next folder.
+  // --full still has to reinstall when there is nothing left to delete.
   if (
     projects.length === 0 ||
-    selectTargetPaths(apps, scanResult, options).length === 0
+    (!options.full && selectTargetPaths(apps, scanResult, options).length === 0)
   ) {
-    const kinds = [options.cache ? ".next/cache" : ".next"];
-    if (options.full) kinds.push("node_modules");
-    if (options.turbo) kinds.push(".turbo");
-    const what = new Intl.ListFormat("en", { type: "disjunction" }).format(kinds);
+    const what =
+      (options.cache ? ".next/cache" : ".next") +
+      (projects.length > 0 && options.turbo ? " or .turbo" : "");
     p.outro(pc.dim(`No ${what} to clean in any Next.js project here.`));
     return;
   }
@@ -233,7 +238,10 @@ async function main(): Promise<void> {
   // --- Confirm ---
   if (!options.yes) {
     const ok = await p.confirm({
-      message: `Delete ${plural(targets.length, "folder")} and free ${pc.bold(formatBytes(total))}?`,
+      message:
+        targets.length > 0
+          ? `Delete ${plural(targets.length, "folder")} and free ${pc.bold(formatBytes(total))}?`
+          : "Nothing to delete. Reinstall dependencies?",
     });
     if (p.isCancel(ok) || !ok) {
       p.cancel("Cancelled. Nothing deleted.");

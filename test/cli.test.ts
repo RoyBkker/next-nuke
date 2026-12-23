@@ -17,6 +17,7 @@ const repo = path.resolve(import.meta.dirname, "..");
 let outDir: string;
 let cli: string;
 let root: string;
+let bin: string;
 
 // Built under node_modules so the bundle can resolve its dependencies.
 beforeAll(async () => {
@@ -32,6 +33,10 @@ beforeAll(async () => {
     silent: true,
   });
   cli = path.join(outDir, "dist/index.js");
+  // A stand-in for npm, so that --full never downloads anything.
+  bin = path.join(outDir, "bin");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "npm"), '#!/bin/sh\necho "fake npm $*"\n', { mode: 0o755 });
 }, 30_000);
 
 afterAll(() => rmSync(outDir, { recursive: true, force: true }));
@@ -68,6 +73,7 @@ function addFolder(...segments: string[]): string {
 function run(...args: string[]) {
   return spawnSync(process.execPath, [cli, root, ...args], {
     input: "",
+    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
     encoding: "utf8",
     timeout: 10_000,
   });
@@ -128,6 +134,11 @@ describe("without a terminal", () => {
 });
 
 describe("when no .next folder exists", () => {
+  beforeEach(() => {
+    writeFileSync(path.join(root, "package.json"), '{"private":true,"workspaces":["apps/*"]}');
+    writeFileSync(path.join(root, "package-lock.json"), '{"lockfileVersion":3,"packages":{}}');
+  });
+
   it("--turbo still deletes every .turbo folder", () => {
     addUnbuiltApp("web");
     const caches = [addFolder(".turbo"), addFolder("apps", "web", ".turbo")];
@@ -140,20 +151,55 @@ describe("when no .next folder exists", () => {
 
   it("--full still deletes node_modules and reinstalls", () => {
     addUnbuiltApp("web");
-    writeFileSync(path.join(root, "package.json"), '{"name":"root","private":true}');
-    writeFileSync(path.join(root, "package-lock.json"), '{"lockfileVersion":3,"packages":{}}');
     const stale = path.join(addFolder("node_modules"), "file");
 
     const result = run("--full", "--yes");
 
     expect(result.status).toBe(0);
     expect(existsSync(stale)).toBe(false);
-    expect(result.stdout).toContain("Dependencies reinstalled");
+    expect(result.stdout).toContain("fake npm install");
+  });
+
+  it("--full reinstalls when node_modules is gone too", () => {
+    addUnbuiltApp("web");
+
+    const result = run("--full", "--yes");
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("fake npm install");
+  });
+
+  it("--full --dry-run does not reinstall", () => {
+    addUnbuiltApp("web");
+
+    const result = run("--full", "--dry-run");
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Will reinstall");
+    expect(result.stdout).not.toContain("fake npm");
+  });
+
+  it("--turbo works in a pnpm workspace", () => {
+    writeFileSync(path.join(root, "package.json"), '{"private":true}');
+    writeFileSync(path.join(root, "pnpm-workspace.yaml"), "packages: [apps/*]");
+    addUnbuiltApp("web");
+    const cache = addFolder(".turbo");
+
+    expect(run("--turbo", "--yes").status).toBe(0);
+    expect(existsSync(cache)).toBe(false);
+  });
+
+  it("--turbo works when the scan root is the app", () => {
+    writeFileSync(path.join(root, "package.json"), '{"dependencies":{"next":"16.0.0"}}');
+    const cache = addFolder(".turbo");
+
+    expect(run("--turbo", "--yes").status).toBe(0);
+    expect(existsSync(cache)).toBe(false);
   });
 
   it.each(["--turbo", "--full"])("%s leaves a project without Next.js alone", (flag) => {
     writeFileSync(path.join(root, "package.json"), '{"dependencies":{"vite":"7.0.0"}}');
-    writeFileSync(path.join(root, "package-lock.json"), "{}");
+    addUnbuiltApp("next-example");
     const folders = [addFolder(".turbo"), addFolder("node_modules")];
 
     const result = run(flag, "--yes");
@@ -183,6 +229,15 @@ describe("when no .next folder exists", () => {
     expect(result.status).toBe(0);
     expect(existsSync(kept)).toBe(true);
     expect(existsSync(cache)).toBe(false);
+  });
+
+  it("a run without --turbo or --full ignores the app", () => {
+    addApp("a");
+    addUnbuiltApp("b");
+
+    expect(run("--dry-run").stdout).toContain("Found 1 Next.js app ");
+    expect(run("--dry-run", "--exclude", "apps/b").stdout).not.toContain("Excluded");
+    expect(run("--yes", "--exclude", "apps/a").stdout).toContain("Nothing to do");
   });
 
   it("without a terminal, --turbo needs --yes", () => {

@@ -36,4 +36,4 @@ npx next-nuke apps/web
 npx next-nuke --yes --exclude apps/legacy --exclude apps/docs
 ```
 
-`--exclude` applies to `.next` folders only. `--full` still deletes every `node_modules` folder in scope, and `--turbo` still deletes every `.turbo` folder, because the apps in a workspace share them.
+`--exclude` applies to `.next` folders only. `--full` still deletes every `node_modules` folder in scope, and `--turbo` still deletes every `.turbo` folder, because the apps in a workspace share them. If you exclude every app, `next-nuke` deletes nothing.

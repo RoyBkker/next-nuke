@@ -86,6 +86,19 @@ export function isNextProject(dir: string): boolean {
   return false;
 }
 
+/** Is `dir` the root of an npm, Yarn, Bun, or pnpm workspace? */
+export function isWorkspaceRoot(dir: string): boolean {
+  if (existsSync(path.join(dir, "pnpm-workspace.yaml"))) return true;
+  try {
+    const pkg = JSON.parse(
+      readFileSync(path.join(dir, "package.json"), "utf8"),
+    ) as { workspaces?: unknown } | null;
+    return Boolean(pkg?.workspaces);
+  } catch {
+    return false;
+  }
+}
+
 /** Recursively sum the size of real files under `dir` (symlinks not followed). */
 export function dirSize(dir: string): number {
   let total = 0;
