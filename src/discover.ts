@@ -240,14 +240,54 @@ export function installRestores(root: InstallRoot, dir: string): boolean {
   if (!isWorkspaceRoot(root.dir)) return false;
 
   const member = path.relative(root.dir, project).split(path.sep).join("/");
-  return LOCKFILES.map(([file]) => path.join(root.dir, file))
-    .filter((file) => existsSync(file))
-    .some((file) => {
-      const lock = readFileSync(file, "utf8");
-      // Yarn 1 and bun.lockb don't list the members in a readable way.
-      if (file.endsWith("bun.lockb") || lock.includes("# yarn lockfile v1")) return true;
-      return [`"${member}"`, `'${member}'`, ` ${member}:`, `:${member}"`].some((key) =>
-        lock.includes(key),
+  return LOCKFILES.some(([file]) => {
+    const lock = readText(path.join(root.dir, file));
+    return lock !== null && listsMember(root.dir, file, lock, member);
+  });
+}
+
+function readText(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Looks only at the entries that name a workspace member, because a folder can
+ * share its name with a package. True when the lockfile has no readable list.
+ */
+function listsMember(rootDir: string, file: string, lock: string, member: string): boolean {
+  switch (file) {
+    case "pnpm-lock.yaml":
+      return (
+        [`\n  ${member}:`, `\n  '${member}':`].some(
+          (key) => lock.includes(`${key}\n`) || lock.includes(`${key} {}`),
+        ) || hasUnsharedPnpmLockfiles(rootDir)
       );
-    });
+    case "yarn.lock": // Yarn 1 lists no members
+      return lock.includes("# yarn lockfile v1") || lock.includes(`@workspace:${member}"`);
+    case "bun.lock":
+      return lock.includes(`\n    "${member}": {`);
+    case "bun.lockb": // binary
+      return true;
+    default:
+      try {
+        const { packages } = JSON.parse(lock) as { packages?: object };
+        return !packages || Object.hasOwn(packages, member);
+      } catch {
+        return true;
+      }
+  }
+}
+
+/** With this setting every member has its own lockfile, and one install covers them all. */
+function hasUnsharedPnpmLockfiles(rootDir: string): boolean {
+  return (
+    /^shared-workspace-lockfile\s*=\s*false/m.test(readText(path.join(rootDir, ".npmrc")) ?? "") ||
+    /^sharedWorkspaceLockfile:\s*false/m.test(
+      readText(path.join(rootDir, "pnpm-workspace.yaml")) ?? "",
+    )
+  );
 }
