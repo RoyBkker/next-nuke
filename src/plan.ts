@@ -17,6 +17,11 @@ function normalize(value: string): string {
   return value.split("\\").join("/");
 }
 
+/** Accept the spellings a shell produces, such as `./apps/web/`. */
+function normalizePattern(pattern: string): string {
+  return normalize(pattern).replace(/^(\.\/+)+/, "").replace(/\/+$/, "");
+}
+
 /**
  * Drop apps whose label (their path relative to the scan root) contains any of
  * the exclude patterns. Case-sensitive substring match on normalized paths.
@@ -28,7 +33,7 @@ export function filterExcluded(
   patterns: readonly string[],
 ): NextApp[] {
   if (patterns.length === 0) return [...apps];
-  const needles = patterns.map(normalize).filter((p) => p.length > 0);
+  const needles = patterns.map(normalizePattern).filter((p) => p.length > 0);
   if (needles.length === 0) return [...apps];
   return apps.filter((app) => {
     const hay = normalize(app.label);

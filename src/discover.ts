@@ -1,5 +1,6 @@
-import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
+import { readdirSync, lstatSync, statSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
+import { isHomeOrAbove } from "./safety.js";
 import type {
   InstallRoot,
   NextApp,
@@ -57,6 +58,7 @@ const NEXT_CONFIGS = [
   "next.config.js",
   "next.config.mjs",
   "next.config.ts",
+  "next.config.mts",
   "next.config.cjs",
 ];
 
@@ -132,9 +134,10 @@ export function dirSize(dir: string): number {
   return total;
 }
 
-function isDir(p: string): boolean {
+/** Is `p` a folder, and not a symlink to one? */
+function isRealDir(p: string): boolean {
   try {
-    return statSync(p).isDirectory();
+    return lstatSync(p).isDirectory();
   } catch {
     return false;
   }
@@ -151,7 +154,7 @@ const CACHE_SUBPATHS = ["cache", "dev/cache"];
 export function toNextApp(nextDir: string, scanRoot: string): NextApp {
   const dir = path.dirname(nextDir);
   const cacheDirs = CACHE_SUBPATHS.map((sub) => path.join(nextDir, sub)).filter(
-    isDir,
+    (cacheDir) => isRealDir(path.dirname(cacheDir)) && isRealDir(cacheDir),
   );
   const rel = path.relative(path.resolve(scanRoot), dir);
   return {
@@ -191,13 +194,12 @@ export type InstallRootResult =
  * lockfile is found. Read-only: this only decides *where* a reinstall would
  * run, never what gets deleted. The nearest lockfile-bearing directory wins; if
  * that directory has conflicting lockfiles, the result is `ambiguous` and the
- * caller must refuse to reinstall rather than guess.
+ * caller must refuse to reinstall rather than guess. The walk stops below the
+ * home directory, because a stray lockfile there belongs to no project.
  */
 export function detectInstallRoot(scanRoot: string): InstallRootResult {
   const start = path.resolve(scanRoot);
-  const fsRoot = path.parse(start).root;
-  let dir = start;
-  for (;;) {
+  for (let dir = start; !isHomeOrAbove(dir); dir = path.dirname(dir)) {
     const pms = packageManagersIn(dir);
     if (pms.length === 1) {
       return {
@@ -208,10 +210,6 @@ export function detectInstallRoot(scanRoot: string): InstallRootResult {
     if (pms.length > 1) {
       return { ok: false, reason: "ambiguous", dir, found: pms };
     }
-    if (dir === fsRoot) break;
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
   }
   return { ok: false, reason: "none" };
 }

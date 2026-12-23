@@ -3,7 +3,7 @@ import path from "node:path";
 import * as p from "@clack/prompts";
 import pc from "picocolors";
 import { parseCliArgs, getVersion, HELP } from "./cli.js";
-import { assertScanRootAllowed, SafetyError } from "./safety.js";
+import { resolveScanRoot, SafetyError } from "./safety.js";
 import {
   scan,
   isNextProject,
@@ -19,6 +19,7 @@ import {
   installCommand,
   buildCommand,
   hasBuildScript,
+  canRun,
   runCommand,
   type DeleteOutcome,
 } from "./execute.js";
@@ -56,11 +57,10 @@ async function main(): Promise<void> {
     );
   }
 
-  const scanRoot = path.resolve(parsed.positional ?? process.cwd());
-
   // INVARIANT #1 — refuse dangerous roots (/, $HOME, ancestors of $HOME).
+  let scanRoot: string;
   try {
-    assertScanRootAllowed(scanRoot);
+    scanRoot = resolveScanRoot(parsed.positional ?? process.cwd());
   } catch (err) {
     if (err instanceof SafetyError) fail(err.message);
     throw err;
@@ -91,11 +91,11 @@ async function main(): Promise<void> {
     scanResult.nextDirs.includes(app.nextDir) &&
     (!options.cache || app.cacheDirs.length > 0);
 
-  // --turbo and --full clean the whole workspace, so they have work to do for an
-  // app without a .next folder. Outside a workspace, an unbuilt example must not
+  // --turbo, --full and --build act on the whole workspace, so they have work to do
+  // for an app without a .next folder. Outside a workspace, an unbuilt example must not
   // make them delete the folders of the projects around it.
   const countUnbuilt =
-    (options.turbo || options.full) &&
+    (options.turbo || options.full || options.build) &&
     (isNextProject(scanRoot) || isWorkspaceRoot(scanRoot));
   const projectNextDirs = scanResult.projectDirs.map((dir) => path.join(dir, ".next"));
   // Apps with a .next folder come first, in the order the scan found them.
@@ -134,10 +134,12 @@ async function main(): Promise<void> {
     );
     return;
   }
-  // --full still has to reinstall when there is nothing left to delete.
+  // --full and --build still have to run when there is nothing left to delete.
   if (
     projects.length === 0 ||
-    (!options.full && selectTargetPaths(apps, scanResult, options).length === 0)
+    (!options.full &&
+      !options.build &&
+      selectTargetPaths(apps, scanResult, options).length === 0)
   ) {
     const what =
       (options.cache ? ".next/cache" : ".next") +
@@ -161,6 +163,14 @@ async function main(): Promise<void> {
     fail(
       `--full can't reinstall: no lockfile found at or above ${scanRoot}. Run from a project that has one.`,
     );
+  }
+  if (options.full && installRootResult?.ok) {
+    const { pm, dir } = installRootResult.root;
+    if (!canRun(pm, dir)) {
+      fail(
+        `--full can't reinstall: \`${pm} --version\` failed in ${dir}. Nothing was deleted. Install ${pm} and retry.`,
+      );
+    }
   }
 
   // A prompt nobody can answer exits 0 with nothing deleted, which reads as success.
@@ -246,7 +256,7 @@ async function main(): Promise<void> {
       message:
         targets.length > 0
           ? `Delete ${plural(targets.length, "folder")} and free ${pc.bold(formatBytes(total))}?`
-          : "Nothing to delete. Reinstall dependencies?",
+          : `Nothing to delete. ${options.full ? "Reinstall dependencies" : "Run the build"}?`,
     });
     if (p.isCancel(ok) || !ok) {
       p.cancel("Cancelled. Nothing deleted.");
@@ -277,6 +287,7 @@ async function main(): Promise<void> {
   p.note(renderOutcomes(outcomes, scanRoot), "Result");
 
   let hadError = outcomes.some((o) => o.status === "error");
+  let installFailed = false;
 
   // --- Reinstall (--full) ---
   if (options.full && installRootResult?.ok) {
@@ -286,13 +297,13 @@ async function main(): Promise<void> {
     try {
       const { code } = await runCommand(cmd, args, root.dir);
       if (code !== 0) {
-        hadError = true;
+        installFailed = true;
         p.log.error(pc.red(`${cmd} install exited with code ${code}.`));
       } else {
         p.log.success("Dependencies reinstalled.");
       }
     } catch (err) {
-      hadError = true;
+      installFailed = true;
       p.log.error(
         pc.red(
           `Could not run ${cmd}: ${err instanceof Error ? err.message : String(err)}`,
@@ -302,7 +313,9 @@ async function main(): Promise<void> {
   }
 
   // --- Build (--build) ---
-  if (options.build) {
+  if (options.build && installFailed) {
+    p.log.warn(pc.yellow("Skipped --build because the install failed."));
+  } else if (options.build) {
     if (installRootResult?.ok && hasBuildScript(installRootResult.root.dir)) {
       const root = installRootResult.root;
       const { cmd, args } = buildCommand(root.pm);
@@ -332,6 +345,7 @@ async function main(): Promise<void> {
     }
   }
 
+  hadError ||= installFailed;
   p.outro(
     hadError
       ? pc.yellow(`Done with some errors — freed ${formatBytes(freed)}.`)
@@ -339,6 +353,11 @@ async function main(): Promise<void> {
   );
   if (hadError) process.exitCode = 1;
 }
+
+// `next-nuke | head` closes the pipe early. Finish the work instead of crashing.
+process.stdout.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code !== "EPIPE") throw err;
+});
 
 main().catch((err) => {
   console.error(pc.red(`\nUnexpected error: ${err instanceof Error ? err.stack ?? err.message : String(err)}`));

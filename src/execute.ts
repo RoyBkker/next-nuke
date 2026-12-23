@@ -1,6 +1,6 @@
 import { rm, lstat } from "node:fs/promises";
 import { readFileSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { assertSafeToDelete } from "./safety.js";
 import type { DeleteTarget, PackageManager } from "./types.js";
@@ -93,6 +93,14 @@ export function hasBuildScript(dir: string): boolean {
   }
 }
 
+// On Windows the managers are `.cmd` shims; a shell resolves them.
+const shell = process.platform === "win32";
+
+/** Does `<cmd> --version` succeed in `cwd`? */
+export function canRun(cmd: string, cwd: string): boolean {
+  return spawnSync(cmd, ["--version"], { cwd, shell, stdio: "ignore" }).status === 0;
+}
+
 /**
  * Run a command with inherited stdio so the user sees the package manager's own
  * output. Resolves with the exit code; rejects only if the binary can't be
@@ -107,8 +115,7 @@ export function runCommand(
     const child = spawn(cmd, args, {
       cwd,
       stdio: "inherit",
-      // On Windows the managers are `.cmd` shims; a shell resolves them.
-      shell: process.platform === "win32",
+      shell,
     });
     child.on("error", reject);
     child.on("close", (code) => resolve({ code: code ?? 1 }));

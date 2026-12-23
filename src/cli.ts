@@ -17,7 +17,7 @@ export interface ParsedCli {
 
 /**
  * Parse argv (excluding `node` and the script path). Throws on unknown flags
- * (strict mode) — the caller turns that into a friendly error + usage.
+ * (strict mode) and on a second path — the caller turns that into a friendly error + usage.
  */
 export function parseCliArgs(argv: string[]): ParsedCli {
   const { values, positionals } = parseArgs({
@@ -36,6 +36,10 @@ export function parseCliArgs(argv: string[]): ParsedCli {
       version: { type: "boolean", short: "v", default: false },
     },
   });
+
+  if (positionals.length > 1) {
+    throw new Error(`Pass one path at a time. Got: ${positionals.join(", ")}`);
+  }
 
   return {
     help: values.help ?? false,
