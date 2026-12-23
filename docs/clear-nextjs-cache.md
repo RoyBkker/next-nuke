@@ -1,4 +1,8 @@
-# Clear the Next.js cache
+---
+title: "Clear the Next.js cache"
+sidebarTitle: "Clear the cache"
+description: "Delete the .next folder or only its cache when a Next.js app serves an old build, fails with stale errors, or fills your disk."
+---
 
 Next.js writes its build output and caches to the `.next` folder. Delete that folder when an app serves an old build, when a build fails with errors that do not match your code, or when `.next` takes up too much disk space. Next.js creates it again on the next `next dev` or `next build`.
 

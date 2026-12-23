@@ -1,4 +1,8 @@
-# Run next-nuke in CI, scripts, and AI agents
+---
+title: "Run next-nuke in CI, scripts, and AI agents"
+sidebarTitle: "CI and AI agents"
+description: "Run next-nuke without prompts in CI, package.json scripts, and coding agents such as Claude Code."
+---
 
 Without a terminal, `next-nuke` never asks a question. Pass `--yes` to delete or `--dry-run` to preview.
 

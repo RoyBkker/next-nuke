@@ -1,4 +1,8 @@
-# Delete node_modules and reinstall in a Next.js project
+---
+title: "Delete node_modules and reinstall in a Next.js project"
+sidebarTitle: "Reinstall packages"
+description: "Delete installed packages and the .next folder in a Next.js project, then run one clean install with your package manager."
+---
 
 Use `--full` when dependencies are the problem, for example after a failed install or a branch switch that changed the lockfile. It deletes `.next` and every `node_modules` folder in scope, then runs one install:
 

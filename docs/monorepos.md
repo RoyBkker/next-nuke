@@ -1,4 +1,8 @@
-# Clean Next.js apps in a monorepo
+---
+title: "Clean Next.js apps in a monorepo"
+sidebarTitle: "Monorepos"
+description: "Find and clean the .next folders of every Next.js app in a monorepo, or only the apps you choose."
+---
 
 `next-nuke` searches the current directory and everything below it for `.next` folders that belong to a Next.js project. A folder counts when a `next.config.*` file sits next to it, or when the `package.json` next to it depends on `next`.
 

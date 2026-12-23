@@ -1,0 +1,36 @@
+{
+  "$schema": "https://context7.com/schema/docs7.json",
+  "name": "next-nuke",
+  "description": "Command-line tool that clears the Next.js cache in single apps and monorepos.",
+  "colors": {
+    "primary": "#DC2626"
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get started",
+        "pages": ["index"]
+      },
+      {
+        "group": "Guides",
+        "pages": [
+          "clear-nextjs-cache",
+          "turborepo-stale-build",
+          "monorepos",
+          "reinstall-node-modules",
+          "ci-and-ai-agents"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": ["cli-reference"]
+      }
+    ]
+  },
+  "navbar": {
+    "links": [
+      { "label": "GitHub", "href": "https://github.com/RoyBkker/next-nuke" },
+      { "label": "npm", "href": "https://www.npmjs.com/package/next-nuke" }
+    ]
+  }
+}
