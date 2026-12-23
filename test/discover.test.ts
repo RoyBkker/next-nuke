@@ -210,6 +210,17 @@ describe("installRestores", () => {
     }
   });
 
+  it("bun.lock: a folder that shares its name with a key is not a member", () => {
+    mkdirSync(path.join(dir, "packages"));
+    writeFileSync(path.join(dir, "packages/package.json"), "{}");
+    for (const [, , lock] of lockfiles.filter(([file]) => file === "bun.lock")) {
+      for (const text of [lock, lock.replaceAll("  ", " ")]) {
+        writeFileSync(path.join(dir, "bun.lock"), text);
+        expect([restores("bun", "packages"), restores("bun", "apps/web")]).toEqual([false, true]);
+      }
+    }
+  });
+
   it.each([
     ["yarn.lock", "yarn", "# yarn lockfile v1\n"],
     ["bun.lockb", "bun", "binary"],

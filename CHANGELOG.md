@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- In a Bun workspace, `--full` no longer mistakes a separate project in a folder named `packages` or `bin` for a workspace member.
+
 ## [0.3.1] - 2026-12-23
 
 ### Added
