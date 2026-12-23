@@ -19,7 +19,9 @@
     "disk-space",
     "npkill",
     "cli",
-    "reset"
+    "reset",
+    "ai-agents",
+    "agent-skills"
   ],
   "type": "module",
   "bin": {

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Agent skill at `skills/next-nuke/SKILL.md`. Install it with `npx skills add RoyBkker/next-nuke`.
+- README section on running `next-nuke` from a coding agent, with a Claude Code permission rule.
+
+### Fixed
+
+- `next-nuke --dry-run` without a terminal now prints the plan for every app. In a repo with several apps it used to show a checklist nobody could answer, then exit 0 with no plan.
+- `next-nuke` without a terminal, `--yes`, or `--dry-run` now exits 1 when there is something to clean. It used to exit 0 without deleting anything, which scripts and agents read as success.
+
 ## [0.2.3] - 2026-07-29
 
 ### Added
