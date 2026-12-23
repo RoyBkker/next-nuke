@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
+  chmodSync,
   mkdtempSync,
   mkdirSync,
   writeFileSync,
@@ -9,7 +10,7 @@ import {
   rmSync,
   symlinkSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { build } from "tsup";
 
@@ -37,7 +38,7 @@ beforeAll(async () => {
   // A stand-in for npm, so that --full never downloads anything.
   bin = path.join(outDir, "bin");
   mkdirSync(bin);
-  writeFileSync(path.join(bin, "npm"), '#!/bin/sh\necho "fake npm $*"\n[ "$1" = install ] && exit "${FAKE_NPM_INSTALL_EXIT:-0}"\nexit 0\n', { mode: 0o755 });
+  writeFileSync(path.join(bin, "npm"), '#!/bin/sh\necho "fake npm $*"\n[ "$1" = --version ] && [ -n "$FAKE_NPM_SIGNAL" ] && kill -s "$FAKE_NPM_SIGNAL" $PPID\n[ "$1" = install ] && exit "${FAKE_NPM_INSTALL_EXIT:-0}"\nexit 0\n', { mode: 0o755 });
 }, 30_000);
 
 afterAll(() => rmSync(outDir, { recursive: true, force: true }));
@@ -75,8 +76,9 @@ function run(...args: string[]) {
   return runIn(root, args);
 }
 
-function runIn(dir: string, args: string[], env: NodeJS.ProcessEnv = {}) {
+function runIn(dir: string, args: string[], env: NodeJS.ProcessEnv = {}, cwd = repo) {
   return spawnSync(process.execPath, [cli, dir, ...args], {
+    cwd,
     input: "",
     env: {
       ...process.env,
@@ -199,6 +201,17 @@ describe("when no .next folder exists", () => {
     expect(existsSync(cache)).toBe(false);
   });
 
+  it("--turbo works when packages is a quoted key", () => {
+    writeFileSync(path.join(root, "package.json"), '{"private":true}');
+    writeFileSync(path.join(root, "pnpm-workspace.yaml"), '"packages":\n  - apps/*\n');
+    addUnbuiltApp("web");
+    const cache = addFolder(".turbo");
+
+    run("--turbo", "--yes");
+
+    expect(existsSync(cache)).toBe(false);
+  });
+
   it("--turbo works when the scan root is the app", () => {
     writeFileSync(path.join(root, "package.json"), '{"dependencies":{"next":"16.0.0"}}');
     const cache = addFolder(".turbo");
@@ -207,14 +220,17 @@ describe("when no .next folder exists", () => {
     expect(existsSync(cache)).toBe(false);
   });
 
-  it.each(["--turbo", "--full"])("%s leaves a project without Next.js alone", (flag) => {
+  it.each([
+    ["--turbo", 0],
+    ["--full", 1],
+  ])("%s leaves a project without Next.js alone", (flag, status) => {
     writeFileSync(path.join(root, "package.json"), '{"dependencies":{"vite":"7.0.0"}}');
     addUnbuiltApp("next-example");
     const folders = [addFolder(".turbo"), addFolder("node_modules")];
 
     const result = run(flag, "--yes");
 
-    expect(result.status).toBe(0);
+    expect(result.status).toBe(status);
     expect(folders.every((f) => existsSync(f))).toBe(true);
   });
 
@@ -352,6 +368,34 @@ describe("never touches folders outside the project", () => {
 
     expect(builds.map((b) => existsSync(b))).toEqual([true, false]);
   });
+
+  it("--exclude accepts a path as typed from the current directory", () => {
+    const builds = [addApp("web"), addApp("docs")];
+
+    runIn("apps", ["--yes", "--exclude", "apps/web"], {}, root);
+
+    expect(builds.map((b) => existsSync(b))).toEqual([true, false]);
+  });
+
+  it("warns when --exclude matches no app", () => {
+    addApp("web");
+
+    expect(run("--dry-run", "--exclude", "apps/wbe").stdout).toContain("apps/wbe matches no");
+    expect(run("--dry-run", "--exclude", "apps/web").stdout).not.toContain("matches no");
+  });
+
+  it.each([
+    ["path", ["", "--yes"]],
+    ["--exclude", [".", "--yes", "--exclude", ""]],
+  ])("refuses an empty %s, as an unset variable gives", (_name, [dir, ...args]) => {
+    const build = addApp("web");
+
+    const result = runIn(dir!, args, {}, root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("empty");
+    expect(existsSync(build)).toBe(true);
+  });
 });
 
 describe("does the work or says why not", () => {
@@ -373,6 +417,65 @@ describe("does the work or says why not", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("npm");
     expect(existsSync(modules)).toBe(true);
+  });
+
+  it("--full --dry-run does not start the package manager", () => {
+    addApp("web");
+    writeFileSync(path.join(root, "package-lock.json"), "{}");
+
+    expect(runIn(root, ["--full", "--dry-run"], { PATH: root }).status).toBe(0);
+  });
+
+  it.each([
+    ["two lockfiles", { build: "next build" }, "multiple lockfiles"],
+    ["no build script", {}, "no build script"],
+  ])("--build fails with the reason when there are %s", (name, scripts, reason) => {
+    addRootScripts(scripts);
+    if (name === "two lockfiles") writeFileSync(path.join(root, "yarn.lock"), "");
+    addApp("web");
+
+    const result = run("--build", "--yes");
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(reason);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("reports folders it can't read", () => {
+    addApp("web");
+    const locked = addFolder("apps/locked");
+    chmodSync(locked, 0);
+
+    const partial = run("--dry-run");
+    const whole = runIn(locked, ["--yes"]);
+    chmodSync(locked, 0o755);
+
+    expect(partial.stdout).toContain(path.join("apps", "locked"));
+    expect(partial.status).toBe(0);
+    expect(whole.stderr).toContain("Can't read");
+    expect(whole.status).toBe(1);
+  });
+
+  it("reads a package.json that starts with a byte order mark", () => {
+    const build = addFolder(".next");
+    writeFileSync(path.join(root, "package.json"), '\uFEFF{"dependencies":{"next":"16.0.0"}}');
+
+    run("--yes");
+
+    expect(existsSync(build)).toBe(false);
+  });
+
+  it.each([
+    ["INT", 130],
+    ["TERM", 143],
+  ])("SIG%s stops before the install", (signal, code) => {
+    addApp("web");
+    writeFileSync(path.join(root, "package-lock.json"), "{}");
+    addFolder("node_modules");
+
+    const result = runIn(root, ["--full", "--yes"], { FAKE_NPM_SIGNAL: signal });
+
+    expect(result.status).toBe(code);
+    expect(result.stdout).not.toContain("fake npm install");
   });
 
   it("--build runs when there is no .next folder", () => {
@@ -436,5 +539,76 @@ describe("does the work or says why not", () => {
     expect(stderr).toBe("");
     expect(code).toBe(0);
     expect(builds.some((b) => existsSync(b))).toBe(false);
+  });
+});
+
+describe("tells what it leaves behind", () => {
+  it("--turbo keeps the Remote Cache settings", () => {
+    addApp("web");
+    const cache = addFolder(".turbo/cache");
+    const config = path.join(root, ".turbo/config.json");
+    writeFileSync(config, '{"teamId":"team_1"}');
+
+    run("--turbo", "--yes");
+
+    expect(existsSync(config)).toBe(true);
+    expect(existsSync(cache)).toBe(false);
+  });
+
+  it("names a .turbo folder above the scan root", () => {
+    addApp("web");
+    addFolder(".turbo/cache");
+
+    const result = runIn(path.join(root, "apps/web"), ["--turbo", "--dry-run"]);
+
+    expect(result.stdout).toContain("--turbo from");
+  });
+
+  it("--full ignores the lockfile of a parent that is not a workspace", () => {
+    writeFileSync(path.join(root, "package-lock.json"), "{}");
+    const modules = addFolder("work/shop/node_modules");
+    writeFileSync(path.join(root, "work/shop/package.json"), '{"dependencies":{"next":"16.0.0"}}');
+
+    const result = runIn(path.join(root, "work/shop"), ["--full", "--yes"]);
+
+    expect(result.status).toBe(1);
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  it("--full names a nested project that the install does not restore", () => {
+    addApp("web");
+    writeFileSync(path.join(root, "package-lock.json"), "{}");
+    addFolder("vendor/tool/node_modules");
+    writeFileSync(path.join(root, "vendor/tool/yarn.lock"), "");
+
+    expect(run("--full", "--dry-run").stdout).toContain(`${path.join("vendor", "tool")} has its own lockfile`);
+  });
+
+  it("--exclude accepts an absolute path", () => {
+    const builds = [addApp("web"), addApp("docs")];
+
+    run("--yes", "--exclude", path.join(root, "apps/web"));
+
+    expect(builds.map((b) => existsSync(b))).toEqual([true, false]);
+  });
+
+  it.each(["--full", "--build"])("%s fails when there is no app to work on", (flag) => {
+    writeFileSync(path.join(root, "package-lock.json"), "{}");
+
+    expect(run(flag, "--yes").status).toBe(1);
+  });
+
+  it.runIf(process.platform === "darwin")("refuses home through the data volume path", () => {
+    const result = runIn(path.join("/System/Volumes/Data", homedir()), ["--dry-run"]);
+
+    expect(result.stderr).toContain("Refusing to run");
+  });
+
+  it.skipIf(process.platform === "win32")("explains a current directory that is gone", () => {
+    const script = `mkdir gone && cd gone && rmdir ../gone && "${process.execPath}" "${cli}" --dry-run`;
+    const result = spawnSync("sh", ["-c", script], { cwd: root, encoding: "utf8" });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).not.toContain("Unexpected error");
   });
 });

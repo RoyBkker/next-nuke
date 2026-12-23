@@ -12,6 +12,7 @@ function makeApp(dir: string, hasCache = true): NextApp {
 }
 
 const scan: ScanResult = {
+  unreadableDirs: [],
   projectDirs: ["/r/apps/web", "/r/apps/docs"],
   nextDirs: ["/r/apps/web/.next", "/r/apps/docs/.next"],
   nodeModulesDirs: ["/r/node_modules", "/r/apps/web/node_modules"],
