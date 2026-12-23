@@ -3,7 +3,7 @@ import path from "node:path";
 import * as p from "@clack/prompts";
 import pc from "picocolors";
 import { parseCliArgs, getVersion, HELP } from "./cli.js";
-import { resolveScanRoot, SafetyError } from "./safety.js";
+import { resolveScanRoot } from "./safety.js";
 import {
   scan,
   isNextProject,
@@ -11,9 +11,11 @@ import {
   toNextApp,
   dirSize,
   detectInstallRoot,
+  packageManagersIn,
+  turboRootAbove,
   type InstallRootResult,
 } from "./discover.js";
-import { selectTargetPaths, measureTargets, filterExcluded } from "./plan.js";
+import { selectTargetPaths, measureTargets, filterExcluded, isExcludedBy } from "./plan.js";
 import {
   deleteTargets,
   installCommand,
@@ -62,8 +64,7 @@ async function main(): Promise<void> {
   try {
     scanRoot = resolveScanRoot(parsed.positional ?? process.cwd());
   } catch (err) {
-    if (err instanceof SafetyError) fail(err.message);
-    throw err;
+    fail(err instanceof Error ? err.message : String(err));
   }
 
   const options: Options = {
@@ -83,6 +84,10 @@ async function main(): Promise<void> {
   const scanSpin = p.spinner();
   scanSpin.start(`Scanning ${pc.dim(scanRoot)}`);
   const scanResult = scan(scanRoot);
+  if (scanResult.unreadableDirs.includes(scanRoot)) {
+    scanSpin.stop("Stopped.");
+    fail(`Can't read ${scanRoot}. Nothing was deleted.`);
+  }
 
   // nextDirs holds real folders only, so a symlinked .next is never followed.
   // --cache only makes sense for apps that actually have a cache folder
@@ -125,6 +130,21 @@ async function main(): Promise<void> {
   if (excludedCount > 0) {
     p.log.info(pc.dim(`Excluded ${plural(excludedCount, "app")} via --exclude.`));
   }
+  const allProjects = projectNextDirs.map((nextDir) => toNextApp(nextDir, scanRoot));
+  for (const pattern of options.exclude) {
+    if (!allProjects.some((app) => isExcludedBy(app, pattern))) {
+      p.log.warn(pc.yellow(`--exclude ${pattern} matches no Next.js app here.`));
+    }
+  }
+  const { unreadableDirs } = scanResult;
+  if (unreadableDirs.length > 0) {
+    const names = unreadableDirs.slice(0, 3).map((dir) => path.relative(scanRoot, dir));
+    p.log.warn(
+      pc.yellow(
+        `Skipped ${plural(unreadableDirs.length, "folder")} without read permission: ${names.join(", ")}${unreadableDirs.length > 3 ? ", ..." : ""}`,
+      ),
+    );
+  }
 
   if (projects.length === 0 && excludedCount > 0) {
     p.outro(
@@ -133,6 +153,11 @@ async function main(): Promise<void> {
       ),
     );
     return;
+  }
+  if (projects.length === 0 && (options.full || options.build)) {
+    fail(
+      `No Next.js app to work on in ${scanRoot}, so ${options.full ? "--full" : "--build"} did nothing.`,
+    );
   }
   // --full and --build still have to run when there is nothing left to delete.
   if (
@@ -161,16 +186,8 @@ async function main(): Promise<void> {
       );
     }
     fail(
-      `--full can't reinstall: no lockfile found at or above ${scanRoot}. Run from a project that has one.`,
+      `--full can't reinstall: no lockfile found for ${scanRoot}. Run from the project or workspace root that has one.`,
     );
-  }
-  if (options.full && installRootResult?.ok) {
-    const { pm, dir } = installRootResult.root;
-    if (!canRun(pm, dir)) {
-      fail(
-        `--full can't reinstall: \`${pm} --version\` failed in ${dir}. Nothing was deleted. Install ${pm} and retry.`,
-      );
-    }
   }
 
   // A prompt nobody can answer exits 0 with nothing deleted, which reads as success.
@@ -226,6 +243,15 @@ async function main(): Promise<void> {
     );
   }
 
+  const turboRoot = turboRootAbove(scanRoot);
+  if (turboRoot) {
+    p.log.warn(
+      pc.yellow(
+        `The .turbo folder in ${turboRoot} is outside this scan and stays. Turbo can restore a stale .next from it. To clear it, run next-nuke ${pc.bold("--turbo")} from ${turboRoot}.`,
+      ),
+    );
+  }
+
   // Reinstall preview + workspace-root caveat.
   if (options.full && installRootResult?.ok) {
     const root = installRootResult.root;
@@ -239,6 +265,15 @@ async function main(): Promise<void> {
           `The root node_modules is outside this scan and won't be deleted. Run from ${root.dir} for a full clean reinstall.`,
         ),
       );
+    }
+    for (const dir of scanResult.nodeModulesDirs.map((d) => path.dirname(d))) {
+      if (dir !== root.dir && packageManagersIn(dir).length > 0) {
+        p.log.warn(
+          pc.yellow(
+            `${path.relative(scanRoot, dir) || dir} has its own lockfile. If it is a separate project, this install does not restore its node_modules, so run an install there too.`,
+          ),
+        );
+      }
     }
   }
 
@@ -264,8 +299,18 @@ async function main(): Promise<void> {
     }
   }
 
+  if (options.full && installRootResult?.ok) {
+    const { pm, dir } = installRootResult.root;
+    if (!canRun(pm, dir)) {
+      fail(
+        `--full can't reinstall: \`${pm} --version\` failed in ${dir}. Nothing was deleted. Install ${pm} and retry.`,
+      );
+    }
+  }
+
   // --- Delete ---
-  const delSpin = p.spinner();
+  const stopped = "Stopped while deleting. Some folders may already be gone.";
+  const delSpin = p.spinner({ cancelMessage: stopped, errorMessage: stopped });
   delSpin.start("Deleting");
   let done = 0;
   let outcomes: DeleteOutcome[];
@@ -337,11 +382,14 @@ async function main(): Promise<void> {
         );
       }
     } else {
-      p.log.warn(
-        pc.yellow(
-          "Skipped --build: no build script found at the install root. Build manually if needed.",
-        ),
-      );
+      hadError = true;
+      let reason = `no lockfile found for ${scanRoot}`;
+      if (installRootResult?.ok) {
+        reason = `no build script in ${path.join(installRootResult.root.dir, "package.json")}`;
+      } else if (installRootResult?.reason === "ambiguous") {
+        reason = `${installRootResult.dir} has multiple lockfiles (${installRootResult.found.join(", ")})`;
+      }
+      p.log.error(pc.red(`Could not build: ${reason}.`));
     }
   }
 
@@ -354,12 +402,29 @@ async function main(): Promise<void> {
   if (hadError) process.exitCode = 1;
 }
 
-// `next-nuke | head` closes the pipe early. Finish the work instead of crashing.
-process.stdout.on("error", (err: NodeJS.ErrnoException) => {
-  if (err.code !== "EPIPE") throw err;
+// The spinner catches these signals without exiting, so the run would carry on.
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
+  process.on(signal, () => process.exit(code));
+}
+
+// In a terminal the spinner reads Ctrl-C as a key and exits with code 0.
+let finished = false;
+process.on("exit", () => {
+  if (!finished) process.exitCode ||= 130;
 });
 
-main().catch((err) => {
+// `next-nuke | head` closes the pipe early. Finish the work instead of crashing.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code !== "EPIPE") throw err;
+  });
+}
+
+p.updateSettings({ messages: { cancel: "Stopped.", error: "Stopped." } });
+
+main().then(() => {
+  finished = true;
+}).catch((err) => {
   console.error(pc.red(`\nUnexpected error: ${err instanceof Error ? err.stack ?? err.message : String(err)}`));
   process.exit(1);
 });

@@ -43,6 +43,8 @@ export interface ScanResult {
   readonly nextDirs: string[];
   readonly nodeModulesDirs: string[];
   readonly turboDirs: string[];
+  /** Folders that could not be opened, so anything inside them is unknown. */
+  readonly unreadableDirs: string[];
 }
 
 /** Parsed + validated command-line options. */

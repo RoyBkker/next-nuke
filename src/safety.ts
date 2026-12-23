@@ -26,7 +26,7 @@ export function isWithin(child: string, parent: string): boolean {
 }
 
 /** Follow symlinks and fix letter case. Undefined when the path does not exist. */
-function realPath(p: string): string | undefined {
+export function realPath(p: string): string | undefined {
   try {
     return realpathSync.native(p);
   } catch {
@@ -34,10 +34,26 @@ function realPath(p: string): string | undefined {
   }
 }
 
-/** Is `dir` (a real path) home, above home, or the filesystem root? */
+function isSameFolder(a: string, b: string): boolean {
+  try {
+    const [x, y] = [a, b].map((p) => statSync(p, { bigint: true }));
+    return x!.dev === y!.dev && x!.ino === y!.ino;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Is `dir` home, above home, or the filesystem root? Compares folders instead of
+ * path text, because macOS also shows home under /System/Volumes/Data.
+ */
 export function isHomeOrAbove(dir: string): boolean {
   const home = realPath(homedir()) ?? homedir();
-  return dir === path.parse(dir).root || dir === home || isWithin(home, dir);
+  const names = path.relative(path.parse(home).root, home).split(path.sep);
+  return (
+    dir === path.parse(dir).root ||
+    [...names, ""].some((_, i) => isSameFolder(path.join(dir, ...names.slice(i)), home))
+  );
 }
 
 /**
@@ -71,7 +87,7 @@ export function resolveScanRoot(input: string): string {
  *
  * A path may be deleted only if it is absolute, strictly inside the scan root,
  * and is either an allowed build/deps folder (`.next`, `node_modules`,
- * `.turbo`) or a `.next/cache` folder. Any other path — a source file, a
+ * `.turbo`) or a cache in one (`.next/cache`, `.turbo/cache`). Any other path — a source file, a
  * document, an unexpected name — is rejected before `rm` is ever called.
  *
  * Throws SafetyError on violation; this is the last line of defense and is
@@ -117,9 +133,11 @@ export function assertSafeToDelete(targetPath: string, scanRoot: string): void {
     (parentBase === ".next" ||
       (parentBase === "dev" && grandParentBase === ".next"));
 
-  if (!isAllowedFolder && !isNextCache) {
+  const isTurboCache = base === "cache" && parentBase === ".turbo";
+
+  if (!isAllowedFolder && !isNextCache && !isTurboCache) {
     throw new SafetyError(
-      `Refusing to delete unexpected path (not .next / node_modules / .turbo / .next[/dev]/cache): ${resolved}`,
+      `Refusing to delete unexpected path (not .next / node_modules / .turbo / .next[/dev]/cache / .turbo/cache): ${resolved}`,
     );
   }
 }

@@ -17,7 +17,7 @@ export interface ParsedCli {
 
 /**
  * Parse argv (excluding `node` and the script path). Throws on unknown flags
- * (strict mode) and on a second path — the caller turns that into a friendly error + usage.
+ * (strict mode), a second path, and empty values — the caller turns that into a friendly error + usage.
  */
 export function parseCliArgs(argv: string[]): ParsedCli {
   const { values, positionals } = parseArgs({
@@ -40,6 +40,9 @@ export function parseCliArgs(argv: string[]): ParsedCli {
   if (positionals.length > 1) {
     throw new Error(`Pass one path at a time. Got: ${positionals.join(", ")}`);
   }
+  // `next-nuke "$DIR"` with DIR unset must not clean the current directory.
+  if (positionals[0] === "") throw new Error("The path is empty.");
+  if (values.exclude?.includes("")) throw new Error("The --exclude value is empty.");
 
   return {
     help: values.help ?? false,

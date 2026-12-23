@@ -1,7 +1,6 @@
 import { rm, lstat } from "node:fs/promises";
-import { readFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
-import path from "node:path";
+import { readPackageJson } from "./discover.js";
 import { assertSafeToDelete } from "./safety.js";
 import type { DeleteTarget, PackageManager } from "./types.js";
 
@@ -83,20 +82,16 @@ export function buildCommand(pm: PackageManager): {
 
 /** Does `dir`'s package.json declare a `build` script? */
 export function hasBuildScript(dir: string): boolean {
-  try {
-    const pkg = JSON.parse(
-      readFileSync(path.join(dir, "package.json"), "utf8"),
-    ) as { scripts?: Record<string, string> };
-    return Boolean(pkg.scripts?.["build"]);
-  } catch {
-    return false;
-  }
+  return Boolean(readPackageJson(dir)?.scripts?.["build"]);
 }
 
 // On Windows the managers are `.cmd` shims; a shell resolves them.
 const shell = process.platform === "win32";
 
-/** Does `<cmd> --version` succeed in `cwd`? */
+/**
+ * Does `<cmd> --version` succeed in `cwd`? A repo can ship its own Yarn, so this
+ * may run code from the repo. Call it only after the user agreed to the install.
+ */
 export function canRun(cmd: string, cwd: string): boolean {
   return spawnSync(cmd, ["--version"], { cwd, shell, stdio: "ignore" }).status === 0;
 }
