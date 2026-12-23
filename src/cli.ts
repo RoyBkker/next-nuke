@@ -79,7 +79,7 @@ ${pc.bold("OPTIONS")}
   --build         Run the project's build after cleaning
   --exclude <p>   Skip apps whose path contains <p> (repeatable)
   --dry-run       Show what would be deleted, delete nothing
-  -y, --yes       Skip the confirmation prompt (for scripts / CI)
+  -y, --yes       Skip the confirmation prompt (required to delete without a terminal)
   -h, --help      Show this help
   -v, --version   Show version
 
